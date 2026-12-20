@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/tvFloatingClock"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:background="#E6F1F5F9"
+    android:fontFamily="monospace"
+    android:paddingStart="14dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="14dp"
+    android:paddingBottom="8dp"
+    android:text="07:59:40.5"
+    android:textColor="#0F172A"
+    android:textSize="18sp"
+    android:textStyle="bold" />

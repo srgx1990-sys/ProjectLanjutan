@@ -1,0 +1,49 @@
+package com.timesync.engine
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class TimesyncEngineTest {
+
+    @Test
+    fun clockLock_sweep_0_to_2000ms_exact_delta() {
+        val lock = LockedClockState(
+            bestServer = "time.google.com",
+            lockedWallEpochMs = 1_797_650_000_000L,
+            lockedOffsetMs = -120L,
+            lockedAtElapsedMs = 50_000_000L,
+            rttMs = 18L,
+            spreadMs = 4L,
+            jitterMs = 1.1
+        )
+        val target = lock.syncedEpochNow(50_000_000L) + 2000L
+        val sweep = listOf(0L, 100L, 250L, 500L, 750L, 1000L, 1500L, 2000L)
+
+        for (delay in sweep) {
+            val t1Delay = lock.startDelayMs(target, 50_000_000L, userCorrectionMs = 0L)
+            val clampedDelay = TimingBounds.clampDelayMs(delay)
+            assertEquals(2000L, t1Delay)
+            assertEquals(delay, clampedDelay)
+        }
+    }
+
+    @Test
+    fun bounds_clamp_out_of_range_values() {
+        assertEquals(0L, TimingBounds.clampDelayMs(-500L))
+        assertEquals(2000L, TimingBounds.clampDelayMs(5000L))
+        assertEquals(10L, TimingBounds.clampIntervalMs(1L))
+        assertEquals(5000L, TimingBounds.clampIntervalMs(99999L))
+        assertEquals(30, TimingBounds.clampOrders(99))
+    }
+
+    @Test
+    fun normalizedPoint_converts_across_resolutions() {
+        val norm = NormalizedPoint.fromScreenPoint(540f, 1200f, 1080, 2400)
+        val p1 = norm.toScreenPoint(1080, 2400)
+        val p2 = norm.toScreenPoint(1440, 3200)
+        assertEquals(540f, p1.x, 0.5f)
+        assertEquals(1200f, p1.y, 0.5f)
+        assertEquals(720f, p2.x, 0.5f)
+        assertEquals(1600f, p2.y, 0.5f)
+    }
+}

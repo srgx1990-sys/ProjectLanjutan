@@ -1,0 +1,2 @@
+-keep class com.timesync.engine.** { *; }
+-keep class com.timesync.service.** { *; }
