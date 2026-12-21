@@ -143,7 +143,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
 
     private fun markerSizePx(view: View): Int {
-        val fallback = (76f * resources.displayMetrics.density).toInt()
+        val fallback = (100f * resources.displayMetrics.density).toInt()
         return when {
             view.width > 0 -> view.width
             view.measuredWidth > 0 -> view.measuredWidth
@@ -266,7 +266,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
         if (marker1View == null) {
             val m1 = inflater.inflate(R.layout.overlay_marker_1, null)
-            val fallbackSize = (76f * resources.displayMetrics.density).toInt()
+            val fallbackSize = (100f * resources.displayMetrics.density).toInt()
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -292,7 +292,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
         if (marker2View == null) {
             val m2 = inflater.inflate(R.layout.overlay_marker_2, null)
-            val fallbackSize = (76f * resources.displayMetrics.density).toInt()
+            val fallbackSize = (100f * resources.displayMetrics.density).toInt()
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -395,8 +395,8 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val vp = DisplayMetricsResolver.resolve(this)
-                    val vw = if (view.width > 0) view.width else (76f * resources.displayMetrics.density).toInt()
-                    val vh = if (view.height > 0) view.height else (76f * resources.displayMetrics.density).toInt()
+                    val vw = if (view.width > 0) view.width else (100f * resources.displayMetrics.density).toInt()
+                    val vh = if (view.height > 0) view.height else (100f * resources.displayMetrics.density).toInt()
                     val maxX = (vp.widthPx - vw).coerceAtLeast(0)
                     val maxY = (vp.heightPx - vh).coerceAtLeast(0)
                     params.x = (params.x + (event.rawX - lastX).toInt()).coerceIn(0, maxX)
