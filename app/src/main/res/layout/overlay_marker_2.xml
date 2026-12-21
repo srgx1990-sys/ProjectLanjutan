@@ -1,42 +1,76 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="100dp"
-    android:layout_height="100dp"
+    android:layout_width="112dp"
+    android:layout_height="112dp"
     android:background="@android:color/transparent">
 
+    <!-- Touch target 112dp; visual reticle 88dp, centered so execution point stays exact. -->
     <FrameLayout
-        android:layout_width="72dp"
-        android:layout_height="72dp"
+        android:layout_width="88dp"
+        android:layout_height="88dp"
         android:layout_gravity="center"
-        android:background="@drawable/bg_marker_t2">
+        android:background="@android:color/transparent">
 
-        <View
-            android:layout_width="46dp"
-            android:layout_height="2dp"
-            android:layout_gravity="center"
-            android:background="#0F766E" />
+        <!-- Focus brackets: four corners, red with a white inner edge for contrast. -->
+        <View android:layout_width="22dp" android:layout_height="4dp"
+            android:layout_gravity="top|left" android:background="#FFFFFF" />
+        <View android:layout_width="4dp" android:layout_height="22dp"
+            android:layout_gravity="top|left" android:background="#FFFFFF" />
+        <View android:layout_width="22dp" android:layout_height="4dp"
+            android:layout_gravity="top|left" android:translationY="1dp" android:translationX="1dp"
+            android:background="#E11D48" />
+        <View android:layout_width="4dp" android:layout_height="22dp"
+            android:layout_gravity="top|left" android:translationY="1dp" android:translationX="1dp"
+            android:background="#E11D48" />
 
-        <View
-            android:layout_width="2dp"
-            android:layout_height="46dp"
-            android:layout_gravity="center"
-            android:background="#0F766E" />
+        <View android:layout_width="22dp" android:layout_height="4dp"
+            android:layout_gravity="top|right" android:background="#FFFFFF" />
+        <View android:layout_width="4dp" android:layout_height="22dp"
+            android:layout_gravity="top|right" android:background="#FFFFFF" />
+        <View android:layout_width="22dp" android:layout_height="4dp"
+            android:layout_gravity="top|right" android:translationY="1dp" android:translationX="-1dp"
+            android:background="#E11D48" />
+        <View android:layout_width="4dp" android:layout_height="22dp"
+            android:layout_gravity="top|right" android:translationY="1dp" android:translationX="-1dp"
+            android:background="#E11D48" />
+
+        <View android:layout_width="22dp" android:layout_height="4dp"
+            android:layout_gravity="bottom|left" android:background="#FFFFFF" />
+        <View android:layout_width="4dp" android:layout_height="22dp"
+            android:layout_gravity="bottom|left" android:background="#FFFFFF" />
+        <View android:layout_width="22dp" android:layout_height="4dp"
+            android:layout_gravity="bottom|left" android:translationY="-1dp" android:translationX="1dp"
+            android:background="#E11D48" />
+        <View android:layout_width="4dp" android:layout_height="22dp"
+            android:layout_gravity="bottom|left" android:translationY="-1dp" android:translationX="1dp"
+            android:background="#E11D48" />
+
+        <View android:layout_width="22dp" android:layout_height="4dp"
+            android:layout_gravity="bottom|right" android:background="#FFFFFF" />
+        <View android:layout_width="4dp" android:layout_height="22dp"
+            android:layout_gravity="bottom|right" android:background="#FFFFFF" />
+        <View android:layout_width="22dp" android:layout_height="4dp"
+            android:layout_gravity="bottom|right" android:translationY="-1dp" android:translationX="-1dp"
+            android:background="#E11D48" />
+        <View android:layout_width="4dp" android:layout_height="22dp"
+            android:layout_gravity="bottom|right" android:translationY="-1dp" android:translationX="-1dp"
+            android:background="#E11D48" />
 
         <View
             android:layout_width="12dp"
             android:layout_height="12dp"
             android:layout_gravity="center"
-            android:background="#0F766E" />
+            android:background="@drawable/bg_marker_center_high" />
     </FrameLayout>
 
     <TextView
-        android:layout_width="26dp"
-        android:layout_height="26dp"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
         android:layout_gravity="top|center_horizontal"
         android:gravity="center"
-        android:background="@drawable/bg_marker_t2"
+        android:background="@drawable/bg_marker_badge_high"
         android:text="2"
-        android:textColor="#0F766E"
-        android:textSize="16sp"
+        android:textColor="#FFFFFF"
+        android:textSize="13sp"
         android:textStyle="bold" />
 </FrameLayout>
