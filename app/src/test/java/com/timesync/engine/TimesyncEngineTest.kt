@@ -28,6 +28,30 @@ class TimesyncEngineTest {
     }
 
     @Test
+    fun ntpQualityPolicy_rejectsWeakOrIncompleteQuorum() {
+        assertEquals(true, NtpQualityPolicy.isAcceptable(3, 3, 250L, 250L))
+        assertEquals(false, NtpQualityPolicy.isAcceptable(2, 3, 10L, 20L))
+        assertEquals(false, NtpQualityPolicy.isAcceptable(3, 3, 251L, 20L))
+        assertEquals(false, NtpQualityPolicy.isAcceptable(3, 3, 20L, 251L))
+        assertEquals(false, NtpQualityPolicy.isAcceptable(0, 0, 0L, 0L))
+    }
+
+    @Test
+    fun clockLock_startDelayNeverSchedulesInThePast() {
+        val lock = LockedClockState(
+            bestServer = "time.google.com",
+            lockedWallEpochMs = 1_797_650_000_000L,
+            lockedOffsetMs = 0L,
+            lockedAtElapsedMs = 50_000L,
+            rttMs = 10L,
+            spreadMs = 5L,
+            jitterMs = 1.0
+        )
+        assertEquals(0L, lock.startDelayMs(1_797_650_000_000L, 50_001L))
+        assertEquals(999L, lock.startDelayMs(1_797_650_001_000L, 50_001L))
+    }
+
+    @Test
     fun bounds_clamp_out_of_range_values() {
         assertEquals(0L, TimingBounds.clampDelayMs(-500L))
         assertEquals(2000L, TimingBounds.clampDelayMs(5000L))
