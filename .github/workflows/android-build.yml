@@ -2,6 +2,8 @@ name: Android Debug Build
 
 on:
   push:
+    branches: [main, 'implementation/**']
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
