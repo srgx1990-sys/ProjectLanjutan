@@ -281,14 +281,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 x = ((t1Norm.xRatio * viewport.widthPx) - fallbackSize / 2f).toInt().coerceAtLeast(0)
                 y = ((t1Norm.yRatio * viewport.heightPx) - fallbackSize / 2f).toInt().coerceAtLeast(0)
             }
-            attachMarkerDraggable(m1, params, markerId = 1) { leftPx, topPx ->
-                val vp = DisplayMetricsResolver.resolve(this)
-                val size = markerSizePx(m1)
-                t1Norm = NormalizedPoint.fromScreenPoint(
-                    leftPx + size / 2f, topPx + size / 2f, vp.widthPx, vp.heightPx
-                )
-                store.saveT1Marker(t1Norm)
-            }
+            attachMarkerDraggable(m1, params, markerId = 1)
             windowManager.addView(m1, params)
             marker1View = m1
             marker1Params = params
@@ -308,14 +301,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 x = ((t2Norm.xRatio * viewport.widthPx) - fallbackSize / 2f).toInt().coerceAtLeast(0)
                 y = ((t2Norm.yRatio * viewport.heightPx) - fallbackSize / 2f).toInt().coerceAtLeast(0)
             }
-            attachMarkerDraggable(m2, params, markerId = 2) { leftPx, topPx ->
-                val vp = DisplayMetricsResolver.resolve(this)
-                val size = markerSizePx(m2)
-                t2Norm = NormalizedPoint.fromScreenPoint(
-                    leftPx + size / 2f, topPx + size / 2f, vp.widthPx, vp.heightPx
-                )
-                store.saveT2Marker(t2Norm)
-            }
+            attachMarkerDraggable(m2, params, markerId = 2)
             windowManager.addView(m2, params)
             marker2View = m2
             marker2Params = params
@@ -430,8 +416,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private fun attachMarkerDraggable(
         view: View,
         params: WindowManager.LayoutParams,
-        markerId: Int,
-        onMoved: (Float, Float) -> Unit
+        markerId: Int
     ) {
         var lastX = 0f
         var lastY = 0f
