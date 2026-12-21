@@ -4,7 +4,7 @@
     android:layout_height="72dp"
     android:background="@android:color/transparent">
 
-    <!-- 72dp drag target; 48dp visual target centered on the execution point. -->
+    <!-- 72dp touch/drag target. The visible 48dp ring is centered on the click focus. -->
     <FrameLayout
         android:layout_width="48dp"
         android:layout_height="48dp"
@@ -12,26 +12,23 @@
         android:background="@android:color/transparent">
 
         <View
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_gravity="center"
-            android:background="@drawable/bg_marker_ring" />
-
-        <View
-            android:layout_width="12dp"
-            android:layout_height="12dp"
-            android:layout_gravity="center"
-            android:background="@drawable/bg_marker_center_high" />
+            android:background="@drawable/bg_marker_t1" />
 
         <TextView
-            android:layout_width="16dp"
-            android:layout_height="16dp"
-            android:layout_gravity="top|end"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
             android:gravity="center"
-            android:background="@drawable/bg_marker_badge_high"
-            android:text="1"
-            android:textColor="#FFFFFF"
-            android:textSize="10sp"
-            android:textStyle="bold" />
+            android:includeFontPadding="false"
+            android:text="T1"
+            android:textColor="#FFFFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:shadowColor="#66000000"
+            android:shadowDx="0"
+            android:shadowDy="1"
+            android:shadowRadius="2" />
     </FrameLayout>
 </FrameLayout>
