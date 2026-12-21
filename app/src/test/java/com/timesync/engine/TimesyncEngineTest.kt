@@ -28,6 +28,25 @@ class TimesyncEngineTest {
     }
 
     @Test
+    fun scheduleTimeParser_acceptsSupportedFormats() {
+        assertEquals(java.time.LocalTime.of(18, 0, 5), ScheduleTimeParser.parse("18:00:05"))
+        assertEquals(java.time.LocalTime.of(18, 0, 5, 123_000_000), ScheduleTimeParser.parse("18:00:05.123"))
+    }
+
+    @Test
+    fun scheduleTimeParser_rejectsMalformedOrOutOfRangeValues() {
+        val invalid = listOf("25:00:00", "18:61:00", "18:00", "18:00:05.12", "18:00:05abc")
+        invalid.forEach { value ->
+            try {
+                ScheduleTimeParser.parse(value)
+                throw AssertionError("Expected invalid schedule time: $value")
+            } catch (_: java.time.format.DateTimeParseException) {
+                // Expected: malformed times must never be converted to a fallback execution time.
+            }
+        }
+    }
+
+    @Test
     fun ntpQualityPolicy_rejectsWeakOrIncompleteQuorum() {
         assertEquals(true, NtpQualityPolicy.isAcceptable(3, 3, 250L, 250L))
         assertEquals(false, NtpQualityPolicy.isAcceptable(2, 3, 10L, 20L))
