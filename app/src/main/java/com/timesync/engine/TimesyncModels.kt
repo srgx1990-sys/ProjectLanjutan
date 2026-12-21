@@ -1,6 +1,29 @@
 package com.timesync.engine
 
 import android.graphics.PointF
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
+import java.time.format.ResolverStyle
+import java.time.temporal.ChronoField
+import java.util.Locale
+
+/**
+ * Strict parser for schedule input. Rejects invalid values instead of silently
+ * substituting a near-future execution time.
+ */
+object ScheduleTimeParser {
+    private val formatter: DateTimeFormatter =
+        DateTimeFormatterBuilder()
+            .appendPattern("HH:mm:ss")
+            .optionalStart()
+            .appendFraction(ChronoField.NANO_OF_SECOND, 3, 3, true)
+            .optionalEnd()
+            .toFormatter(Locale.US)
+            .withResolverStyle(ResolverStyle.STRICT)
+
+    fun parse(value: String): LocalTime = LocalTime.parse(value.trim(), formatter)
+}
 
 enum class SessionMode {
     NONE,
