@@ -268,6 +268,15 @@ class TimesyncOverlayController(
         tvIntervalBadge.text = "${intervalMs}ms"
     }
 
+    fun setFeedbackMessage(message: String) {
+        if (message.isBlank()) {
+            tvFeedback.visibility = View.GONE
+        } else {
+            tvFeedback.visibility = View.VISIBLE
+            tvFeedback.text = message
+        }
+    }
+
     private fun setMinimized(minimize: Boolean) {
         if (minimize) {
             barCapsule.visibility = View.GONE

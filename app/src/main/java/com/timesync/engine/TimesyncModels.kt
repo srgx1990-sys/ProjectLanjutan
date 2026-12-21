@@ -47,6 +47,15 @@ data class NormalizedPoint(
         return PointF(x, y)
     }
 
+    fun toScreenPointExact(widthPx: Int, heightPx: Int): PointF {
+        val safeW = widthPx.coerceAtLeast(1).toFloat()
+        val safeH = heightPx.coerceAtLeast(1).toFloat()
+        return PointF(
+            (xRatio.coerceIn(0f, 1f) * safeW).coerceIn(0f, safeW - 1f),
+            (yRatio.coerceIn(0f, 1f) * safeH).coerceIn(0f, safeH - 1f)
+        )
+    }
+
     companion object {
         fun fromScreenPoint(px: Float, py: Float, widthPx: Int, heightPx: Int): NormalizedPoint {
             val safeW = widthPx.coerceAtLeast(1).toFloat()

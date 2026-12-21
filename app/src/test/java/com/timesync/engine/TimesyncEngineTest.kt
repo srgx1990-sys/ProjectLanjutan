@@ -46,4 +46,21 @@ class TimesyncEngineTest {
         assertEquals(720f, p2.x, 0.5f)
         assertEquals(1600f, p2.y, 0.5f)
     }
+
+    @Test
+    fun exactCenter_conversion_matches_marker_center_without_drift() {
+        val width = 1220
+        val height = 2712
+        val markerSize = 228 // ~76dp at 3.0x density
+        val left = 496f
+        val top = 1900f
+        val centerX = left + markerSize / 2f
+        val centerY = top + markerSize / 2f
+
+        val norm = NormalizedPoint.fromScreenPoint(centerX, centerY, width, height)
+        val exact = norm.toScreenPointExact(width, height)
+
+        assertEquals(centerX, exact.x, 1.0f)
+        assertEquals(centerY, exact.y, 1.0f)
+    }
 }

@@ -28,6 +28,11 @@ class TimesyncConfigStore(context: Context) {
         get() = TimingBounds.clampDelayMs(prefs.getLong("correction_ms", 0L))
         set(value) { prefs.edit().putLong("correction_ms", TimingBounds.clampDelayMs(value)).apply() }
 
+    var lastProbeSummary: String
+        get() = prefs.getString("last_probe_summary", "NTP belum di-probe • Tekan Sync / Probe NTP")
+            ?: "NTP belum di-probe • Tekan Sync / Probe NTP"
+        set(value) { prefs.edit().putString("last_probe_summary", value).apply() }
+
     fun loadT1Marker(): NormalizedPoint =
         NormalizedPoint(prefs.getFloat("t1_x", 0.5f), prefs.getFloat("t1_y", 0.85f))
 

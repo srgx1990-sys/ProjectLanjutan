@@ -1,6 +1,7 @@
 package com.timesync.engine
 
 import android.content.Context
+import android.graphics.Point
 import android.graphics.Rect
 import android.os.Build
 import android.view.WindowInsets
@@ -36,11 +37,11 @@ object DisplayMetricsResolver {
         } else {
             @Suppress("DEPRECATION")
             val display = wm.defaultDisplay
-            val outRect = Rect()
+            val outSize = Point()
             @Suppress("DEPRECATION")
-            display?.getRectSize(outRect)
-            val w = if (outRect.width() > 0) outRect.width() else dm.widthPixels
-            val h = if (outRect.height() > 0) outRect.height() else dm.heightPixels
+            display?.getRealSize(outSize)
+            val w = if (outSize.x > 0) outSize.x else dm.widthPixels
+            val h = if (outSize.y > 0) outSize.y else dm.heightPixels
             ActiveViewport(
                 widthPx = w.coerceAtLeast(1),
                 heightPx = h.coerceAtLeast(1),

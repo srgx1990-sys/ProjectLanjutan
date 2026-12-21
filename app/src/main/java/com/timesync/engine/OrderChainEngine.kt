@@ -133,8 +133,8 @@ class OrderChainEngine(
         autoDetectOsLimits: Boolean = true
     ) {
         val viewport = DisplayMetricsResolver.resolve(service)
-        val t1Point = t1Norm.toScreenPoint(viewport.widthPx, viewport.heightPx)
-        val t2Point = t2Norm.toScreenPoint(viewport.widthPx, viewport.heightPx)
+        val t1Point = t1Norm.toScreenPointExact(viewport.widthPx, viewport.heightPx)
+        val t2Point = t2Norm.toScreenPointExact(viewport.widthPx, viewport.heightPx)
 
         val token = resetCountersForNewSession(SessionMode.DRY_RUN_TEST)
         activeMaxOrders = 1
@@ -264,13 +264,13 @@ class OrderChainEngine(
         t1Norm: NormalizedPoint,
         t2Norm: NormalizedPoint?,
         config: OrderSequenceConfig,
-        respectInsets: Boolean = false
+        respectInsets: Boolean = false,
+        t1ExactPoint: PointF? = null,
+        t2ExactPoint: PointF? = null
     ) {
         val viewport = DisplayMetricsResolver.resolve(service)
-        val ox = if (respectInsets) viewport.insetLeftPx.toFloat() else 0f
-        val oy = if (respectInsets) viewport.insetTopPx.toFloat() else 0f
-        val t1Point = t1Norm.toScreenPoint(viewport.widthPx, viewport.heightPx, ox, oy)
-        val t2Point = t2Norm?.toScreenPoint(viewport.widthPx, viewport.heightPx, ox, oy)
+        val t1Point = t1ExactPoint ?: t1Norm.toScreenPointExact(viewport.widthPx, viewport.heightPx)
+        val t2Point = t2ExactPoint ?: t2Norm?.toScreenPointExact(viewport.widthPx, viewport.heightPx)
         startChain(clock, targetEpochMs, t1Point, t2Point, config)
     }
 

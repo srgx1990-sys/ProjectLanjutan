@@ -24,7 +24,3 @@ Repository Android standalone (**Timesync War Console v7**) yang sudah dirapikan
    git push -u origin main
    ```
 4. Buka tab **Actions** di GitHub → tunggu build selesai → unduh artifact **`ProjectLanjutan-debug`** (`app-debug.apk`).
-
-
-## Build CI
-Workflow `.github/workflows/android-build.yml` menjalankan unit test dan menghasilkan APK debug pada setiap push ke `main`.

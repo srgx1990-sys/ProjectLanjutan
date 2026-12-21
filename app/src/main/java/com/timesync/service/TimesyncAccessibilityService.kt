@@ -91,20 +91,38 @@ class TimesyncAccessibilityService : AccessibilityService() {
         }
     }
 
-    fun relaunchAndLockNtp() {
+    fun probeBestNtp(onComplete: ((String) -> Unit)? = null) {
+        ntpExecutor.execute {
+            val result = optimizer.probeBestCandidate(rounds = 2)
+            val summary = result.toOneLineSummary()
+            store.lastProbeSummary = summary
+            engine.eventLog.record("NTP_PROBE", summary)
+            mainHandler.post {
+                barController?.setFeedbackMessage(summary)
+                onComplete?.invoke(summary)
+            }
+        }
+    }
+
+    fun relaunchAndLockNtp(onLockComplete: ((String) -> Unit)? = null) {
         if (!canShowOverlay()) return
         detachOverlays()
         markersHiddenForExecution = false
         attachOverlays()
         mainHandler.post(clockRunnable)
-        optimizer.clearLock()
         barController?.updateLockIdleLabel()
 
         ntpExecutor.execute {
-            val lock = optimizer.findBestAndLock()
-            Log.i("TimesyncService", "NTP locked on launch/relaunch: ${lock?.bestServer} rtt=${lock?.rttMs}ms")
-            engine.eventLog.record("NTP_LOCK", "${lock?.bestServer ?: "FAIL"} rtt=${lock?.rttMs ?: -1}ms")
-            mainHandler.post { barController?.updateLockIdleLabel() }
+            val result = optimizer.lockFromProbeOrFresh(maxAgeMs = 120_000L)
+            val summary = result.toOneLineSummary()
+            store.lastProbeSummary = summary
+            Log.i("TimesyncService", "NTP locked on launch: $summary")
+            engine.eventLog.record("NTP_LOCK", summary)
+            mainHandler.post {
+                barController?.updateLockIdleLabel()
+                barController?.setFeedbackMessage(summary)
+                onLockComplete?.invoke(summary)
+            }
         }
     }
 
@@ -119,6 +137,32 @@ class TimesyncAccessibilityService : AccessibilityService() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
+    private fun overlayFlags(): Int =
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+
+    private fun markerSizePx(view: View): Int {
+        val fallback = (76f * resources.displayMetrics.density).toInt()
+        return when {
+            view.width > 0 -> view.width
+            view.measuredWidth > 0 -> view.measuredWidth
+            else -> fallback
+        }
+    }
+
+    private fun exactCenterPoint(view: View?, fallbackNorm: NormalizedPoint): android.graphics.PointF {
+        val vp = DisplayMetricsResolver.resolve(this)
+        if (view != null && view.isAttachedToWindow && view.width > 0 && view.height > 0) {
+            val loc = IntArray(2)
+            view.getLocationOnScreen(loc)
+            val cx = (loc[0] + view.width / 2f).coerceIn(0f, (vp.widthPx - 1).toFloat())
+            val cy = (loc[1] + view.height / 2f).coerceIn(0f, (vp.heightPx - 1).toFloat())
+            return android.graphics.PointF(cx, cy)
+        }
+        return fallbackNorm.toScreenPointExact(vp.widthPx, vp.heightPx)
+    }
+
     private fun attachOverlays() {
         val inflater = LayoutInflater.from(this)
         val viewport = DisplayMetricsResolver.resolve(this)
@@ -129,8 +173,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 overlayType(),
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                overlayFlags(),
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
@@ -149,6 +192,8 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 getIntervalMs = { store.intervalMs },
                 onRequestEditInterval = { currentMs -> showIntervalInputOverlay(currentMs) },
                 onStartScheduledWar = { lock, targetEpoch, intervalMs ->
+                    val t1Exact = exactCenterPoint(marker1View, t1Norm)
+                    val t2Exact = exactCenterPoint(marker2View, t2Norm)
                     engine.startChainNormalized(
                         clock = lock,
                         targetEpochMs = targetEpoch,
@@ -162,15 +207,14 @@ class TimesyncAccessibilityService : AccessibilityService() {
                             tapDurationMs = 15L,
                             autoDetectOsLimits = true
                         ),
-                        respectInsets = false
+                        respectInsets = false,
+                        t1ExactPoint = t1Exact,
+                        t2ExactPoint = t2Exact
                     )
                 },
                 onStartSpamT2 = { intervalMs ->
                     engine.startContinuousSpamT2(
-                        t2PointProvider = {
-                            val vp = DisplayMetricsResolver.resolve(this)
-                            t2Norm.toScreenPoint(vp.widthPx, vp.heightPx)
-                        },
+                        t2PointProvider = { exactCenterPoint(marker2View, t2Norm) },
                         intervalMs = intervalMs,
                         tapDurationMs = 15L,
                         autoDetectOsLimits = true
@@ -208,7 +252,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 overlayType(),
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                overlayFlags(),
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.END
@@ -222,20 +266,24 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
         if (marker1View == null) {
             val m1 = inflater.inflate(R.layout.overlay_marker_1, null)
+            val fallbackSize = (76f * resources.displayMetrics.density).toInt()
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 overlayType(),
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                overlayFlags(),
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                x = (t1Norm.xRatio * viewport.widthPx).toInt()
-                y = (t1Norm.yRatio * viewport.heightPx).toInt()
+                x = ((t1Norm.xRatio * viewport.widthPx) - fallbackSize / 2f).toInt().coerceAtLeast(0)
+                y = ((t1Norm.yRatio * viewport.heightPx) - fallbackSize / 2f).toInt().coerceAtLeast(0)
             }
-            attachDraggable(m1, params) { px, py ->
+            attachDraggable(m1, params) { leftPx, topPx ->
                 val vp = DisplayMetricsResolver.resolve(this)
-                t1Norm = NormalizedPoint.fromScreenPoint(px, py, vp.widthPx, vp.heightPx)
+                val size = markerSizePx(m1)
+                val centerX = leftPx + size / 2f
+                val centerY = topPx + size / 2f
+                t1Norm = NormalizedPoint.fromScreenPoint(centerX, centerY, vp.widthPx, vp.heightPx)
                 store.saveT1Marker(t1Norm)
             }
             windowManager.addView(m1, params)
@@ -244,20 +292,24 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
         if (marker2View == null) {
             val m2 = inflater.inflate(R.layout.overlay_marker_2, null)
+            val fallbackSize = (76f * resources.displayMetrics.density).toInt()
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 overlayType(),
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                overlayFlags(),
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                x = (t2Norm.xRatio * viewport.widthPx).toInt()
-                y = (t2Norm.yRatio * viewport.heightPx).toInt()
+                x = ((t2Norm.xRatio * viewport.widthPx) - fallbackSize / 2f).toInt().coerceAtLeast(0)
+                y = ((t2Norm.yRatio * viewport.heightPx) - fallbackSize / 2f).toInt().coerceAtLeast(0)
             }
-            attachDraggable(m2, params) { px, py ->
+            attachDraggable(m2, params) { leftPx, topPx ->
                 val vp = DisplayMetricsResolver.resolve(this)
-                t2Norm = NormalizedPoint.fromScreenPoint(px, py, vp.widthPx, vp.heightPx)
+                val size = markerSizePx(m2)
+                val centerX = leftPx + size / 2f
+                val centerY = topPx + size / 2f
+                t2Norm = NormalizedPoint.fromScreenPoint(centerX, centerY, vp.widthPx, vp.heightPx)
                 store.saveT2Marker(t2Norm)
             }
             windowManager.addView(m2, params)
@@ -342,8 +394,13 @@ class TimesyncAccessibilityService : AccessibilityService() {
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    params.x = (params.x + (event.rawX - lastX).toInt()).coerceAtLeast(0)
-                    params.y = (params.y + (event.rawY - lastY).toInt()).coerceAtLeast(0)
+                    val vp = DisplayMetricsResolver.resolve(this)
+                    val vw = if (view.width > 0) view.width else (76f * resources.displayMetrics.density).toInt()
+                    val vh = if (view.height > 0) view.height else (76f * resources.displayMetrics.density).toInt()
+                    val maxX = (vp.widthPx - vw).coerceAtLeast(0)
+                    val maxY = (vp.heightPx - vh).coerceAtLeast(0)
+                    params.x = (params.x + (event.rawX - lastX).toInt()).coerceIn(0, maxX)
+                    params.y = (params.y + (event.rawY - lastY).toInt()).coerceIn(0, maxY)
                     lastX = event.rawX
                     lastY = event.rawY
                     try {

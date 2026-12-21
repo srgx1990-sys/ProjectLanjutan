@@ -4,8 +4,31 @@ import android.os.SystemClock
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sqrt
+
+data class NtpProbeResult(
+    val valid: Boolean,
+    val quorumCount: Int,
+    val quorumTarget: Int,
+    val offsetMs: Long,
+    val rttMs: Long,
+    val spreadMs: Long,
+    val jitterMs: Double,
+    val bestServer: String,
+    val probedAtElapsedMs: Long,
+    val state: LockedClockState?
+) {
+    fun toOneLineSummary(): String {
+        val status = if (valid) "NTP valid" else "NTP weak/fail"
+        return String.format(
+            Locale.US,
+            "%s • Off:%+dms • RTT:%dms • Q:%d/%d • Sp:%dms",
+            status, offsetMs, rttMs, quorumCount, quorumTarget, spreadMs
+        )
+    }
+}
 
 class NtpLatencyOptimizer(
     private val servers: List<String> = listOf(
@@ -20,56 +43,122 @@ class NtpLatencyOptimizer(
     @Volatile
     private var lockedState: LockedClockState? = null
 
+    @Volatile
+    private var lastProbe: NtpProbeResult? = null
+
     fun currentLock(): LockedClockState? = lockedState
+
+    fun currentProbe(): NtpProbeResult? = lastProbe
 
     fun clearLock() {
         lockedState = null
     }
 
     /**
-     * Audit Fix: Rumus NTP offset menggunakan (t2 - t1 + t3 - t4) / 2 yang benar-benar simetris,
-     * bukan sekadar (serverMs + rtt/2) - (t1Wall + rtt/2) yang saling meniadakan.
+     * Tahap 1 (Probe): mencari kandidat terbaik berdasarkan quorum, RTT terendah, dan spread ketat.
      */
-    fun findBestAndLock(): LockedClockState? {
-        val reports = servers.mapNotNull { host ->
-            val samples = (0 until samplesPerServer).mapNotNull { queryOnce(host) }
-            if (samples.isEmpty()) return@mapNotNull null
+    fun probeBestCandidate(rounds: Int = 2): NtpProbeResult {
+        var bestResult: NtpProbeResult? = null
+        repeat(rounds.coerceAtLeast(1)) {
+            val reports = servers.mapNotNull { host ->
+                val samples = (0 until samplesPerServer).mapNotNull { queryOnce(host) }
+                if (samples.isEmpty()) return@mapNotNull null
 
-            val rtts = samples.map { it.rttMs }.sorted()
-            val medianRtt = rtts[rtts.size / 2]
-            val cap = maxOf(180L, (medianRtt * 1.8).toLong())
-            val clean = samples.filter { it.rttMs <= cap }.ifEmpty { samples }
+                val rtts = samples.map { it.rttMs }.sorted()
+                val medianRtt = rtts[rtts.size / 2]
+                val cap = maxOf(180L, (medianRtt * 1.8).toLong())
+                val clean = samples.filter { it.rttMs <= cap }.ifEmpty { samples }
 
-            val offsets = clean.map { it.offsetMs }.sorted()
-            val medianOffset = offsets[offsets.size / 2]
-            val spread = offsets.last() - offsets.first()
-            val bestRtt = clean.minOf { it.rttMs }
-            val jitter = jitterMs(clean.map { it.offsetMs.toDouble() })
-            val score = (bestRtt * 1.2) + (spread * 0.9) + (jitter * 1.5)
+                val offsets = clean.map { it.offsetMs }.sorted()
+                val medianOffset = offsets[offsets.size / 2]
+                val spread = offsets.last() - offsets.first()
+                val bestRtt = clean.minOf { it.rttMs }
+                val jitter = jitterMs(clean.map { it.offsetMs.toDouble() })
+                val score = (bestRtt * 1.2) + (spread * 0.9) + (jitter * 1.5)
 
-            ServerReport(host, medianOffset, bestRtt, spread, jitter, score)
-        }.sortedBy { it.score }
+                ServerReport(host, medianOffset, bestRtt, spread, jitter, score)
+            }.sortedBy { it.score }
 
-        if (reports.isEmpty()) return null
+            if (reports.isNotEmpty()) {
+                val quorumTarget = minOf(3, servers.size)
+                val quorumSlice = reports.take(quorumTarget)
+                val quorumOffsets = quorumSlice.map { it.medianOffsetMs }.sorted()
+                val quorumOffset = quorumOffsets[quorumOffsets.size / 2]
+                val quorumSpread = (quorumSlice.maxOf { it.medianOffsetMs } - quorumSlice.minOf { it.medianOffsetMs })
+                val winner = reports.first()
+                val nowElapsed = SystemClock.elapsedRealtime()
+                val nowWall = System.currentTimeMillis()
+                val valid = quorumSlice.size >= quorumTarget && quorumSpread <= 250L && winner.bestRttMs <= 250L
 
-        val quorum = reports.take(3).map { it.medianOffsetMs }.sorted()
-        val quorumOffset = quorum[quorum.size / 2]
-        val winner = reports.first()
-        val nowElapsed = SystemClock.elapsedRealtime()
-        val nowWall = System.currentTimeMillis()
+                val state = LockedClockState(
+                    bestServer = winner.server,
+                    lockedWallEpochMs = nowWall,
+                    lockedOffsetMs = quorumOffset,
+                    lockedAtElapsedMs = nowElapsed,
+                    rttMs = winner.bestRttMs,
+                    spreadMs = maxOf(winner.spreadMs, quorumSpread),
+                    jitterMs = winner.jitterMs
+                )
+                val candidate = NtpProbeResult(
+                    valid = valid,
+                    quorumCount = quorumSlice.size,
+                    quorumTarget = quorumTarget,
+                    offsetMs = quorumOffset,
+                    rttMs = winner.bestRttMs,
+                    spreadMs = maxOf(winner.spreadMs, quorumSpread),
+                    jitterMs = winner.jitterMs,
+                    bestServer = winner.server,
+                    probedAtElapsedMs = nowElapsed,
+                    state = state
+                )
+                val currentBest = bestResult
+                if (currentBest == null || scoreProbe(candidate) < scoreProbe(currentBest)) {
+                    bestResult = candidate
+                }
+            }
+        }
 
-        val state = LockedClockState(
-            bestServer = winner.server,
-            lockedWallEpochMs = nowWall,
-            lockedOffsetMs = quorumOffset,
-            lockedAtElapsedMs = nowElapsed,
-            rttMs = winner.bestRttMs,
-            spreadMs = winner.spreadMs,
-            jitterMs = winner.jitterMs
+        val finalResult = bestResult ?: NtpProbeResult(
+            valid = false,
+            quorumCount = 0,
+            quorumTarget = minOf(3, servers.size),
+            offsetMs = 0L,
+            rttMs = -1L,
+            spreadMs = -1L,
+            jitterMs = 0.0,
+            bestServer = "NONE",
+            probedAtElapsedMs = SystemClock.elapsedRealtime(),
+            state = null
         )
-        lockedState = state
-        return state
+        lastProbe = finalResult
+        return finalResult
     }
+
+    private fun scoreProbe(p: NtpProbeResult): Double {
+        val invalidPenalty = if (p.valid) 0.0 else 10_000.0
+        val quorumPenalty = (p.quorumTarget - p.quorumCount).coerceAtLeast(0) * 500.0
+        return invalidPenalty + quorumPenalty + (p.rttMs.coerceAtLeast(0L) * 1.2) + (p.spreadMs.coerceAtLeast(0L) * 0.9) + (p.jitterMs * 1.5)
+    }
+
+    /**
+     * Tahap 2 (Lock saat Launch): pakai hasil probe segar jika tersedia, atau probe + lock langsung.
+     */
+    fun lockFromProbeOrFresh(maxAgeMs: Long = 120_000L): NtpProbeResult {
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val existing = lastProbe
+        val freshState = existing?.state
+        if (existing != null && freshState != null && (nowElapsed - existing.probedAtElapsedMs) <= maxAgeMs) {
+            lockedState = freshState
+            return existing
+        }
+        val fresh = probeBestCandidate(rounds = 2)
+        if (fresh.state != null) {
+            lockedState = fresh.state
+        }
+        return fresh
+    }
+
+    fun findBestAndLock(): LockedClockState? = lockFromProbeOrFresh(maxAgeMs = 0L).state
 
     private fun jitterMs(values: List<Double>): Double {
         if (values.size < 2) return 0.0
@@ -105,7 +194,6 @@ class NtpLatencyOptimizer(
                 if (t3Server <= 0L) return null
                 val rx = if (t2Server > 0L) t2Server else t3Server
 
-                // Standard NTP offset formula
                 val offset = ((rx - t1Wall) + (t3Server - t4Wall)) / 2L
                 Sample(offset, rtt)
             }

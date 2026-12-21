@@ -19,6 +19,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var store: TimesyncConfigStore
     private lateinit var tvPermissionStatus: TextView
+    private lateinit var tvNtpTelemetry: TextView
     private lateinit var etTargetTime: EditText
     private lateinit var tvSchedulePreview: TextView
     private lateinit var etIntervalMs: EditText
@@ -31,6 +32,7 @@ class MainActivity : AppCompatActivity() {
 
         store = TimesyncConfigStore(this)
         tvPermissionStatus = findViewById(R.id.tvPermissionStatus)
+        tvNtpTelemetry = findViewById(R.id.tvNtpTelemetry)
         etTargetTime = findViewById(R.id.etTargetTime)
         tvSchedulePreview = findViewById(R.id.tvSchedulePreview)
         etIntervalMs = findViewById(R.id.etIntervalMs)
@@ -41,7 +43,22 @@ class MainActivity : AppCompatActivity() {
         etIntervalMs.setText(store.intervalMs.toString())
         etT1ToT2DelayMs.setText(store.t1ToT2DelayMs.toString())
         etCorrectionMs.setText(store.correctionMs.toString())
+        tvNtpTelemetry.text = store.lastProbeSummary
         updateSchedulePreview()
+
+        findViewById<Button>(R.id.btnProbeNtp).setOnClickListener {
+            val svc = TimesyncAccessibilityService.instance
+            if (svc == null) {
+                Toast.makeText(this, "Aktifkan Accessibility Service terlebih dahulu.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            tvNtpTelemetry.text = "Probe NTP berjalan (mencari best time)..."
+            svc.probeBestNtp { summary ->
+                store.lastProbeSummary = summary
+                tvNtpTelemetry.text = summary
+                Toast.makeText(this, summary, Toast.LENGTH_SHORT).show()
+            }
+        }
 
         findViewById<Button>(R.id.btnSaveSchedule).setOnClickListener {
             savePrefs()
@@ -54,8 +71,11 @@ class MainActivity : AppCompatActivity() {
             updateSchedulePreview()
             val svc = TimesyncAccessibilityService.instance
             if (svc != null) {
-                svc.relaunchAndLockNtp()
-                Toast.makeText(this, "Floating & Marker di-relaunch, NTP sedang dikunci...", Toast.LENGTH_SHORT).show()
+                svc.relaunchAndLockNtp { summary ->
+                    store.lastProbeSummary = summary
+                    tvNtpTelemetry.text = summary
+                }
+                Toast.makeText(this, "Floating & Marker di-relaunch, mengunci NTP terbaik...", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(this, "Aktifkan Accessibility Service terlebih dahulu.", Toast.LENGTH_SHORT).show()
             }
@@ -106,11 +126,12 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         etIntervalMs.setText(store.intervalMs.toString())
+        tvNtpTelemetry.text = store.lastProbeSummary
         val overlayOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             Settings.canDrawOverlays(this)
         } else true
         tvPermissionStatus.text = if (overlayOk) {
-            "Overlay: AKTIF | Tekan 'Launch / Relaunch Floating & Marker' untuk mengunci NTP."
+            "Overlay: AKTIF | Probe dulu (opsional), lalu Launch untuk lock NTP final."
         } else {
             "Overlay: BELUM AKTIF | Tekan tombol di bawah untuk memberi izin."
         }
