@@ -58,25 +58,32 @@ object TimingBounds {
     fun clampOrders(value: Int): Int = value.coerceIn(1, MAX_ORDERS)
 }
 
+data class ScreenCoordinates(val x: Float, val y: Float)
+
 data class NormalizedPoint(
     val xRatio: Float,
     val yRatio: Float
 ) {
+    fun toScreenCoordinates(widthPx: Int, heightPx: Int): ScreenCoordinates {
+        val safeW = widthPx.coerceAtLeast(1).toFloat()
+        val safeH = heightPx.coerceAtLeast(1).toFloat()
+        return ScreenCoordinates(
+            x = (xRatio.coerceIn(0f, 1f) * safeW).coerceIn(0f, safeW - 1f),
+            y = (yRatio.coerceIn(0f, 1f) * safeH).coerceIn(0f, safeH - 1f)
+        )
+    }
+
     fun toScreenPoint(widthPx: Int, heightPx: Int, offsetX: Float = 0f, offsetY: Float = 0f): PointF {
-        val safeW = widthPx.coerceAtLeast(1)
-        val safeH = heightPx.coerceAtLeast(1)
-        val x = (xRatio.coerceIn(0f, 1f) * safeW + offsetX).coerceIn(0f, (safeW - 1).toFloat())
-        val y = (yRatio.coerceIn(0f, 1f) * safeH + offsetY).coerceIn(0f, (safeH - 1).toFloat())
-        return PointF(x, y)
+        val base = toScreenCoordinates(widthPx, heightPx)
+        return PointF(
+            (base.x + offsetX).coerceIn(0f, (widthPx.coerceAtLeast(1) - 1).toFloat()),
+            (base.y + offsetY).coerceIn(0f, (heightPx.coerceAtLeast(1) - 1).toFloat())
+        )
     }
 
     fun toScreenPointExact(widthPx: Int, heightPx: Int): PointF {
-        val safeW = widthPx.coerceAtLeast(1).toFloat()
-        val safeH = heightPx.coerceAtLeast(1).toFloat()
-        return PointF(
-            (xRatio.coerceIn(0f, 1f) * safeW).coerceIn(0f, safeW - 1f),
-            (yRatio.coerceIn(0f, 1f) * safeH).coerceIn(0f, safeH - 1f)
-        )
+        val point = toScreenCoordinates(widthPx, heightPx)
+        return PointF(point.x, point.y)
     }
 
     companion object {
