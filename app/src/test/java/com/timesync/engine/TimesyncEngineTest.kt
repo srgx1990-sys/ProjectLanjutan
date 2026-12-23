@@ -41,8 +41,8 @@ class TimesyncEngineTest {
     @Test
     fun normalizedPoint_converts_across_resolutions() {
         val norm = NormalizedPoint.fromScreenPoint(540f, 1200f, 1080, 2400)
-        val p1 = norm.toScreenPoint(1080, 2400)
-        val p2 = norm.toScreenPoint(1440, 3200)
+        val p1 = norm.toScreenCoordinates(1080, 2400)
+        val p2 = norm.toScreenCoordinates(1440, 3200)
         assertEquals(540f, p1.x, 0.5f)
         assertEquals(1200f, p1.y, 0.5f)
         assertEquals(720f, p2.x, 0.5f)
@@ -60,7 +60,7 @@ class TimesyncEngineTest {
         val centerY = top + markerSize / 2f
 
         val norm = NormalizedPoint.fromScreenPoint(centerX, centerY, width, height)
-        val exact = norm.toScreenPointExact(width, height)
+        val exact = norm.toScreenCoordinatesExact(width, height)
 
         assertEquals(centerX, exact.x, 1.0f)
         assertEquals(centerY, exact.y, 1.0f)
