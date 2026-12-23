@@ -46,6 +46,16 @@ class OrderChainEngine(
     @Volatile private var consecutiveOsRejects: Int = 0
     @Volatile private var lastErrorFeedback: String? = null
     @Volatile private var listener: ((SequenceTelemetry) -> Unit)? = null
+    @Volatile private var onT1DeltaMeasured: ((Long) -> Unit)? = null
+    @Volatile private var onT2BiasMeasured: ((Long) -> Unit)? = null
+
+    fun setT1DeltaListener(cb: ((Long) -> Unit)?) {
+        onT1DeltaMeasured = cb
+    }
+
+    fun setT2BiasListener(cb: ((Long) -> Unit)?) {
+        onT2BiasMeasured = cb
+    }
 
     fun setListener(cb: ((SequenceTelemetry) -> Unit)?) {
         listener = cb
@@ -266,12 +276,22 @@ class OrderChainEngine(
         config: OrderSequenceConfig,
         respectInsets: Boolean = false,
         t1ExactPoint: PointF? = null,
-        t2ExactPoint: PointF? = null
+        t2ExactPoint: PointF? = null,
+        learnedBiasMs: Long = 0L,
+        learnedT2BiasMs: Long = 0L
     ) {
         val viewport = DisplayMetricsResolver.resolve(service)
         val t1Point = t1ExactPoint ?: t1Norm.toScreenPointExact(viewport.widthPx, viewport.heightPx)
         val t2Point = t2ExactPoint ?: t2Norm?.toScreenPointExact(viewport.widthPx, viewport.heightPx)
-        startChain(clock, targetEpochMs, t1Point, t2Point, config)
+        startChain(
+            clock = clock,
+            targetEpochMs = targetEpochMs,
+            t1Point = t1Point,
+            t2Point = t2Point,
+            config = config,
+            learnedBiasMs = learnedBiasMs,
+            learnedT2BiasMs = learnedT2BiasMs
+        )
     }
 
     fun startChain(
@@ -281,6 +301,26 @@ class OrderChainEngine(
         t2Point: PointF?,
         config: OrderSequenceConfig
     ) {
+        startChain(
+            clock = clock,
+            targetEpochMs = targetEpochMs,
+            t1Point = t1Point,
+            t2Point = t2Point,
+            config = config,
+            learnedBiasMs = 0L,
+            learnedT2BiasMs = 0L
+        )
+    }
+
+    fun startChain(
+        clock: LockedClockState,
+        targetEpochMs: Long,
+        t1Point: PointF,
+        t2Point: PointF?,
+        config: OrderSequenceConfig,
+        learnedBiasMs: Long,
+        learnedT2BiasMs: Long = 0L
+    ) {
         val token = resetCountersForNewSession(SessionMode.SCHEDULED_WAR)
         activeMaxOrders = TimingBounds.clampOrders(config.maxOrders)
         activeIntervalMs = TimingBounds.clampIntervalMs(config.intervalMs)
@@ -289,10 +329,15 @@ class OrderChainEngine(
         outcome = ChainOutcome.RUNNING
 
         val nowElapsed = SystemClock.elapsedRealtime()
-        val startDelayMs = clock.startDelayMs(targetEpochMs, nowElapsed, config.t1CorrectionMs)
+        val clampedBias = TimingBounds.clampLearnedBiasMs(learnedBiasMs)
+        val clampedT2Bias = TimingBounds.clampLearnedBiasMs(learnedT2BiasMs)
+        val startDelayMs = clock.startDelayMs(targetEpochMs, nowElapsed, config.t1CorrectionMs, clampedBias)
         val t1ToT2DelayMs = TimingBounds.clampDelayMs(config.t1ToT2DelayMs)
 
-        eventLog.record("WAR_ARM", "wait=${startDelayMs}ms int=${activeIntervalMs}ms jeda=${t1ToT2DelayMs}ms")
+        eventLog.record(
+            "WAR_ARM",
+            "wait=${startDelayMs}ms bias=${clampedBias}ms int=${activeIntervalMs}ms jeda=${t1ToT2DelayMs}ms"
+        )
         listener?.invoke(snapshot(running = true))
 
         postTracked(startDelayMs) {
@@ -304,13 +349,18 @@ class OrderChainEngine(
                 onAccepted = { t1DispatchedElapsed ->
                     if (!isTokenActive(token, SessionMode.SCHEDULED_WAR)) return@dispatchTap
                     t1Dispatched.set(1)
-                    eventLog.record("T1_OK", "dispatched")
+                    val actualEpoch = clock.syncedEpochNow(t1DispatchedElapsed)
+                    val deltaMs = actualEpoch - targetEpochMs
+                    eventLog.record("T1_OK", "dispatched delta=${deltaMs}ms")
+                    onT1DeltaMeasured?.invoke(deltaMs)
                     listener?.invoke(snapshot(running = true))
 
+                    val compensatedStartElapsed = (t1DispatchedElapsed + t1ToT2DelayMs - clampedT2Bias)
+                        .coerceAtLeast(t1DispatchedElapsed)
                     scheduleT2Chain(
                         token = token,
                         t2Point = t2Point ?: t1Point,
-                        startElapsed = t1DispatchedElapsed + t1ToT2DelayMs,
+                        startElapsed = compensatedStartElapsed,
                         config = config
                     )
                 },
@@ -368,6 +418,13 @@ class OrderChainEngine(
                 inFlight = t2InFlight,
                 onAccepted = {
                     if (!isTokenActive(token, SessionMode.SCHEDULED_WAR)) return@dispatchTap
+                    val acceptedElapsed = SystemClock.elapsedRealtime()
+                    val t2DriftMs = acceptedElapsed - expected
+                    if (slot == 0 && t2Cancelled.get() == 0 && kotlin.math.abs(t2DriftMs) in 15L..600L) {
+                        val step = (t2DriftMs * 0.25).toLong().coerceIn(-80L, 80L)
+                        onT2BiasMeasured?.invoke(step)
+                    }
+                    eventLog.record("T2_OK", "slot=${slot} drift=${t2DriftMs}ms")
                     val orderNum = t2Dispatched.incrementAndGet()
                     val reachedMax = config.stopWhenReachedMax && orderNum >= activeMaxOrders
                     if (reachedMax && outcome != ChainOutcome.TEMBUS) {
