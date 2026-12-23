@@ -54,6 +54,9 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private var clockView: TextView? = null
     private var marker1View: View? = null
     private var marker2View: View? = null
+    private var marker1Params: WindowManager.LayoutParams? = null
+    private var marker2Params: WindowManager.LayoutParams? = null
+    private var activeMarkerId: Int = 1
 
     @Volatile private var t1Norm = NormalizedPoint(0.5f, 0.85f)
     @Volatile private var t2Norm = NormalizedPoint(0.5f, 0.90f)
@@ -103,7 +106,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
             val lockFreshAndHealthy = lock != null &&
                 lock.rttMs <= 250L &&
                 lock.spreadMs <= 120L &&
-                (android.os.SystemClock.elapsedRealtime() - lock.lockedAtElapsedMs) <= 180_000L
+                (SystemClock.elapsedRealtime() - lock.lockedAtElapsedMs) <= 180_000L
 
             val snap = engine.snapshot()
             val noOsRejectOrCancel = snap.t1Cancelled == 0 && snap.t2Cancelled == 0 && snap.lastErrorFeedback == null
@@ -130,7 +133,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
             val lockHealthy = lock != null &&
                 lock.rttMs <= 250L &&
                 lock.spreadMs <= 120L &&
-                (android.os.SystemClock.elapsedRealtime() - lock.lockedAtElapsedMs) <= 180_000L
+                (SystemClock.elapsedRealtime() - lock.lockedAtElapsedMs) <= 180_000L
             val snap = engine.snapshot()
             if (!lockHealthy || snap.t2Cancelled != 0 || snap.lastErrorFeedback != null) {
                 engine.eventLog.record("AUTO_T2_SKIP", "step=${stepMs}ms")
@@ -221,7 +224,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
 
     private fun markerSizePx(view: View): Int {
-        val fallback = (76f * resources.displayMetrics.density).toInt()
+        val fallback = (72f * resources.displayMetrics.density).toInt()
         return when {
             view.width > 0 -> view.width
             view.measuredWidth > 0 -> view.measuredWidth
@@ -350,7 +353,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
         if (marker1View == null) {
             val m1 = inflater.inflate(R.layout.overlay_marker_1, null)
-            val fallbackSize = (76f * resources.displayMetrics.density).toInt()
+            val fallbackSize = (72f * resources.displayMetrics.density).toInt()
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -362,21 +365,15 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 x = ((t1Norm.xRatio * viewport.widthPx) - fallbackSize / 2f).toInt().coerceAtLeast(0)
                 y = ((t1Norm.yRatio * viewport.heightPx) - fallbackSize / 2f).toInt().coerceAtLeast(0)
             }
-            attachDraggable(m1, params) { leftPx, topPx ->
-                val vp = DisplayMetricsResolver.resolve(this)
-                val size = markerSizePx(m1)
-                val centerX = leftPx + size / 2f
-                val centerY = topPx + size / 2f
-                t1Norm = NormalizedPoint.fromScreenPoint(centerX, centerY, vp.widthPx, vp.heightPx)
-                store.saveT1Marker(t1Norm)
-            }
+            attachMarkerDraggable(m1, params, markerId = 1)
             windowManager.addView(m1, params)
             marker1View = m1
+            marker1Params = params
         }
 
         if (marker2View == null) {
             val m2 = inflater.inflate(R.layout.overlay_marker_2, null)
-            val fallbackSize = (76f * resources.displayMetrics.density).toInt()
+            val fallbackSize = (72f * resources.displayMetrics.density).toInt()
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -388,16 +385,10 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 x = ((t2Norm.xRatio * viewport.widthPx) - fallbackSize / 2f).toInt().coerceAtLeast(0)
                 y = ((t2Norm.yRatio * viewport.heightPx) - fallbackSize / 2f).toInt().coerceAtLeast(0)
             }
-            attachDraggable(m2, params) { leftPx, topPx ->
-                val vp = DisplayMetricsResolver.resolve(this)
-                val size = markerSizePx(m2)
-                val centerX = leftPx + size / 2f
-                val centerY = topPx + size / 2f
-                t2Norm = NormalizedPoint.fromScreenPoint(centerX, centerY, vp.widthPx, vp.heightPx)
-                store.saveT2Marker(t2Norm)
-            }
+            attachMarkerDraggable(m2, params, markerId = 2)
             windowManager.addView(m2, params)
             marker2View = m2
+            marker2Params = params
         }
 
         setMarkersVisibilityForExecution(false)
@@ -479,8 +470,8 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val vp = DisplayMetricsResolver.resolve(this)
-                    val vw = if (view.width > 0) view.width else (76f * resources.displayMetrics.density).toInt()
-                    val vh = if (view.height > 0) view.height else (76f * resources.displayMetrics.density).toInt()
+                    val vw = if (view.width > 0) view.width else (72f * resources.displayMetrics.density).toInt()
+                    val vh = if (view.height > 0) view.height else (72f * resources.displayMetrics.density).toInt()
                     val maxX = (vp.widthPx - vw).coerceAtLeast(0)
                     val maxY = (vp.heightPx - vh).coerceAtLeast(0)
                     params.x = (params.x + (event.rawX - lastX).toInt()).coerceIn(0, maxX)
@@ -496,6 +487,101 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 }
                 else -> false
             }
+        }
+    }
+
+    /**
+     * Marker overlap handling:
+     * - A marker touched alone becomes the active marker.
+     * - When T1/T2 overlap, a tap cycles the active marker; the next drag moves
+     *   that selected marker even though only the top overlay receives touch.
+     * - The marker's own 72dp window center remains the execution coordinate.
+     */
+    private fun attachMarkerDraggable(
+        view: View,
+        params: WindowManager.LayoutParams,
+        markerId: Int
+    ) {
+        var lastX = 0f
+        var lastY = 0f
+        var downOnOverlap = false
+        var moved = false
+
+        view.setOnTouchListener { _, event ->
+            if (markersHiddenForExecution) return@setOnTouchListener false
+
+            fun rectanglesOverlap(
+                a: WindowManager.LayoutParams,
+                b: WindowManager.LayoutParams,
+                size: Int
+            ): Boolean =
+                a.x < b.x + size && a.x + size > b.x &&
+                    a.y < b.y + size && a.y + size > b.y
+
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    val size = markerSizePx(view)
+                    val p1 = marker1Params
+                    val p2 = marker2Params
+                    downOnOverlap = p1 != null && p2 != null &&
+                        rectanglesOverlap(p1, p2, size)
+                    if (!downOnOverlap) activeMarkerId = markerId
+                    lastX = event.rawX
+                    lastY = event.rawY
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val targetId = if (downOnOverlap) activeMarkerId else markerId
+                    val targetView = if (targetId == 1) marker1View else marker2View
+                    val targetParams = if (targetId == 1) marker1Params else marker2Params
+                    if (targetView != null && targetParams != null) {
+                        val vp = DisplayMetricsResolver.resolve(this)
+                        val size = markerSizePx(targetView)
+                        val dx = (event.rawX - lastX).toInt()
+                        val dy = (event.rawY - lastY).toInt()
+                        if (dx != 0 || dy != 0) moved = true
+                        val maxX = (vp.widthPx - size).coerceAtLeast(0)
+                        val maxY = (vp.heightPx - size).coerceAtLeast(0)
+                        targetParams.x = (targetParams.x + dx).coerceIn(0, maxX)
+                        targetParams.y = (targetParams.y + dy).coerceIn(0, maxY)
+                        lastX = event.rawX
+                        lastY = event.rawY
+                        try {
+                            windowManager.updateViewLayout(targetView, targetParams)
+                        } catch (_: Exception) {
+                        }
+                        onMovedForMarker(targetId, targetParams.x.toFloat(), targetParams.y.toFloat())
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (downOnOverlap && !moved && event.actionMasked == MotionEvent.ACTION_UP) {
+                        activeMarkerId = if (activeMarkerId == 1) 2 else 1
+                        marker1View?.alpha = if (activeMarkerId == 1) 1f else 0.72f
+                        marker2View?.alpha = if (activeMarkerId == 2) 1f else 0.72f
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun onMovedForMarker(markerId: Int, leftPx: Float, topPx: Float) {
+        val vp = DisplayMetricsResolver.resolve(this)
+        val targetView = if (markerId == 1) marker1View else marker2View
+        val size = targetView?.let { markerSizePx(it) }
+            ?: (72f * resources.displayMetrics.density).toInt()
+        val point = NormalizedPoint.fromScreenPoint(
+            leftPx + size / 2f, topPx + size / 2f, vp.widthPx, vp.heightPx
+        )
+        if (markerId == 1) {
+            t1Norm = point
+            store.saveT1Marker(point)
+        } else {
+            t2Norm = point
+            store.saveT2Marker(point)
         }
     }
 
@@ -515,6 +601,8 @@ class TimesyncAccessibilityService : AccessibilityService() {
         clockView = null
         marker1View = null
         marker2View = null
+        marker1Params = null
+        marker2Params = null
     }
 
     fun notifySuccess() {
