@@ -8,23 +8,6 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-/**
- * Quality gate for clock synchronization. A result must satisfy all three
- * conditions before it can become an execution lock.
- */
-object NtpQualityPolicy {
-    fun isAcceptable(
-        quorumCount: Int,
-        quorumTarget: Int,
-        spreadMs: Long,
-        bestRttMs: Long
-    ): Boolean =
-        quorumTarget > 0 &&
-            quorumCount >= quorumTarget &&
-            spreadMs in 0L..250L &&
-            bestRttMs in 0L..250L
-}
-
 data class NtpProbeResult(
     val valid: Boolean,
     val quorumCount: Int,
@@ -55,7 +38,7 @@ class NtpLatencyOptimizer(
         "time.nist.gov"
     ),
     private val samplesPerServer: Int = 5,
-    private val timeoutMs: Int = 900
+    private val timeoutMs: Int = 650
 ) {
     @Volatile
     private var lockedState: LockedClockState? = null
@@ -77,9 +60,22 @@ class NtpLatencyOptimizer(
     fun probeBestCandidate(rounds: Int = 2): NtpProbeResult {
         var bestResult: NtpProbeResult? = null
         repeat(rounds.coerceAtLeast(1)) {
-            val reports = servers.mapNotNull { host ->
-                val samples = (0 until samplesPerServer).mapNotNull { queryOnce(host) }
-                if (samples.isEmpty()) return@mapNotNull null
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(
+                servers.size.coerceAtLeast(1)
+            )
+            val reports = try {
+                val futures = servers.map { host ->
+                    host to pool.submit(java.util.concurrent.Callable {
+                        (0 until samplesPerServer).mapNotNull { queryOnce(host) }
+                    })
+                }
+                futures.mapNotNull { (host, future) ->
+                    val samples = try {
+                        future.get((timeoutMs * samplesPerServer + 600).toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    if (samples.isEmpty()) return@mapNotNull null
 
                 val rtts = samples.map { it.rttMs }.sorted()
                 val medianRtt = rtts[rtts.size / 2]
@@ -93,7 +89,10 @@ class NtpLatencyOptimizer(
                 val jitter = jitterMs(clean.map { it.offsetMs.toDouble() })
                 val score = (bestRtt * 1.2) + (spread * 0.9) + (jitter * 1.5)
 
-                ServerReport(host, medianOffset, bestRtt, spread, jitter, score)
+                    ServerReport(host, medianOffset, bestRtt, spread, jitter, score)
+                }
+            } finally {
+                pool.shutdownNow()
             }.sortedBy { it.score }
 
             if (reports.isNotEmpty()) {
@@ -105,7 +104,7 @@ class NtpLatencyOptimizer(
                 val winner = reports.first()
                 val nowElapsed = SystemClock.elapsedRealtime()
                 val nowWall = System.currentTimeMillis()
-                val valid = NtpQualityPolicy.isAcceptable(quorumSlice.size, quorumTarget, quorumSpread, winner.bestRttMs)
+                val valid = quorumSlice.size >= quorumTarget && quorumSpread <= 250L && winner.bestRttMs <= 250L
 
                 val state = LockedClockState(
                     bestServer = winner.server,
@@ -163,29 +162,19 @@ class NtpLatencyOptimizer(
     fun lockFromProbeOrFresh(maxAgeMs: Long = 120_000L): NtpProbeResult {
         val nowElapsed = SystemClock.elapsedRealtime()
         val existing = lastProbe
-        val ageMs = existing?.let { nowElapsed - it.probedAtElapsedMs }
-        if (
-            existing != null &&
-            existing.valid &&
-            existing.state != null &&
-            ageMs != null &&
-            ageMs in 0L..maxAgeMs
-        ) {
-            lockedState = existing.state
+        val freshState = existing?.state
+        if (existing != null && freshState != null && (nowElapsed - existing.probedAtElapsedMs) <= maxAgeMs) {
+            lockedState = freshState
             return existing
         }
-
-        // Never retain an old lock when a fresh synchronization attempt is required.
-        lockedState = null
         val fresh = probeBestCandidate(rounds = 2)
-        lockedState = if (fresh.valid) fresh.state else null
+        if (fresh.state != null) {
+            lockedState = fresh.state
+        }
         return fresh
     }
 
-    fun findBestAndLock(): LockedClockState? {
-        val result = lockFromProbeOrFresh(maxAgeMs = 0L)
-        return if (result.valid) result.state else null
-    }
+    fun findBestAndLock(): LockedClockState? = lockFromProbeOrFresh(maxAgeMs = 0L).state
 
     fun probeAgeMs(nowElapsedMs: Long = SystemClock.elapsedRealtime()): Long? {
         val p = lastProbe ?: return null

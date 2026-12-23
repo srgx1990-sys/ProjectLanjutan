@@ -424,7 +424,7 @@ class OrderChainEngine(
                         val step = (t2DriftMs * 0.25).toLong().coerceIn(-80L, 80L)
                         onT2BiasMeasured?.invoke(step)
                     }
-                    eventLog.record("T2_OK", "slot=${slot} drift=${t2DriftMs}ms")
+                    eventLog.record("T2_OK", "slot=$slot drift=${t2DriftMs}ms")
                     val orderNum = t2Dispatched.incrementAndGet()
                     val reachedMax = config.stopWhenReachedMax && orderNum >= activeMaxOrders
                     if (reachedMax && outcome != ChainOutcome.TEMBUS) {

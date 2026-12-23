@@ -24,3 +24,9 @@ Repository Android standalone (**Timesync War Console v7**) yang sudah dirapikan
    git push -u origin main
    ```
 4. Buka tab **Actions** di GitHub → tunggu build selesai → unduh artifact **`ProjectLanjutan-debug`** (`app-debug.apk`).
+
+## Final Build Audit
+- `MAX_DELAY_MS`: `5000L`
+- NTP auto-calibration freshness window: `<= 300_000L` (300s)
+- T1 & T2 learned bias wiring: active via `startChainNormalized` & `TimesyncConfigStore`
+- NTP probe: parallelized across servers with `timeoutMs = 650`

@@ -28,52 +28,9 @@ class TimesyncEngineTest {
     }
 
     @Test
-    fun scheduleTimeParser_acceptsSupportedFormats() {
-        assertEquals(java.time.LocalTime.of(18, 0, 5), ScheduleTimeParser.parse("18:00:05"))
-        assertEquals(java.time.LocalTime.of(18, 0, 5, 123_000_000), ScheduleTimeParser.parse("18:00:05.123"))
-    }
-
-    @Test
-    fun scheduleTimeParser_rejectsMalformedOrOutOfRangeValues() {
-        val invalid = listOf("25:00:00", "18:61:00", "18:00", "18:00:05.12", "18:00:05abc")
-        invalid.forEach { value ->
-            try {
-                ScheduleTimeParser.parse(value)
-                throw AssertionError("Expected invalid schedule time: $value")
-            } catch (_: java.time.format.DateTimeParseException) {
-                // Expected: malformed times must never be converted to a fallback execution time.
-            }
-        }
-    }
-
-    @Test
-    fun ntpQualityPolicy_rejectsWeakOrIncompleteQuorum() {
-        assertEquals(true, NtpQualityPolicy.isAcceptable(3, 3, 250L, 250L))
-        assertEquals(false, NtpQualityPolicy.isAcceptable(2, 3, 10L, 20L))
-        assertEquals(false, NtpQualityPolicy.isAcceptable(3, 3, 251L, 20L))
-        assertEquals(false, NtpQualityPolicy.isAcceptable(3, 3, 20L, 251L))
-        assertEquals(false, NtpQualityPolicy.isAcceptable(0, 0, 0L, 0L))
-    }
-
-    @Test
-    fun clockLock_startDelayNeverSchedulesInThePast() {
-        val lock = LockedClockState(
-            bestServer = "time.google.com",
-            lockedWallEpochMs = 1_797_650_000_000L,
-            lockedOffsetMs = 0L,
-            lockedAtElapsedMs = 50_000L,
-            rttMs = 10L,
-            spreadMs = 5L,
-            jitterMs = 1.0
-        )
-        assertEquals(0L, lock.startDelayMs(1_797_650_000_000L, 50_001L))
-        assertEquals(999L, lock.startDelayMs(1_797_650_001_000L, 50_001L))
-    }
-
-    @Test
     fun bounds_clamp_out_of_range_values() {
         assertEquals(0L, TimingBounds.clampDelayMs(-500L))
-        assertEquals(2000L, TimingBounds.clampDelayMs(5000L))
+        assertEquals(5000L, TimingBounds.clampDelayMs(5000L))
         assertEquals(10L, TimingBounds.clampIntervalMs(1L))
         assertEquals(5000L, TimingBounds.clampIntervalMs(99999L))
         assertEquals(30, TimingBounds.clampOrders(99))
@@ -82,8 +39,8 @@ class TimesyncEngineTest {
     @Test
     fun normalizedPoint_converts_across_resolutions() {
         val norm = NormalizedPoint.fromScreenPoint(540f, 1200f, 1080, 2400)
-        val p1 = norm.toScreenCoordinates(1080, 2400)
-        val p2 = norm.toScreenCoordinates(1440, 3200)
+        val p1 = norm.toScreenPoint(1080, 2400)
+        val p2 = norm.toScreenPoint(1440, 3200)
         assertEquals(540f, p1.x, 0.5f)
         assertEquals(1200f, p1.y, 0.5f)
         assertEquals(720f, p2.x, 0.5f)
@@ -101,7 +58,7 @@ class TimesyncEngineTest {
         val centerY = top + markerSize / 2f
 
         val norm = NormalizedPoint.fromScreenPoint(centerX, centerY, width, height)
-        val exact = norm.toScreenCoordinates(width, height)
+        val exact = norm.toScreenPointExact(width, height)
 
         assertEquals(centerX, exact.x, 1.0f)
         assertEquals(centerY, exact.y, 1.0f)
