@@ -2,6 +2,8 @@ package com.timesync.engine
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.LocalTime
+import java.time.format.DateTimeParseException
 
 class TimesyncEngineTest {
 
@@ -51,7 +53,7 @@ class TimesyncEngineTest {
     fun exactCenter_conversion_matches_marker_center_without_drift() {
         val width = 1220
         val height = 2712
-        val markerSize = 228 // ~76dp at 3.0x density
+        val markerSize = 216 // 72dp at 3.0x density
         val left = 496f
         val top = 1900f
         val centerX = left + markerSize / 2f
@@ -63,4 +65,35 @@ class TimesyncEngineTest {
         assertEquals(centerX, exact.x, 1.0f)
         assertEquals(centerY, exact.y, 1.0f)
     }
+    @Test
+    fun scheduleTimeParser_acceptsSupportedFormats() {
+        assertEquals(LocalTime.of(18, 0, 5), ScheduleTimeParser.parse("18:00:05"))
+        assertEquals(
+            LocalTime.of(18, 0, 5, 123_000_000),
+            ScheduleTimeParser.parse("18:00:05.123")
+        )
+    }
+
+    @Test
+    fun scheduleTimeParser_rejectsMalformedOrOutOfRangeValues() {
+        val invalid = listOf("25:00:00", "18:61:00", "18:00", "18:00:05.12", "18:00:05abc")
+        invalid.forEach { value ->
+            try {
+                ScheduleTimeParser.parse(value)
+                throw AssertionError("Expected invalid schedule time: $value")
+            } catch (_: DateTimeParseException) {
+                // Invalid schedule values must never become an implicit near-future target.
+            }
+        }
+    }
+
+    @Test
+    fun ntpQualityPolicy_rejectsWeakOrIncompleteQuorum() {
+        assertEquals(true, NtpQualityPolicy.isAcceptable(3, 3, 250L, 250L))
+        assertEquals(false, NtpQualityPolicy.isAcceptable(2, 3, 10L, 20L))
+        assertEquals(false, NtpQualityPolicy.isAcceptable(3, 3, 251L, 20L))
+        assertEquals(false, NtpQualityPolicy.isAcceptable(3, 3, 20L, 251L))
+        assertEquals(false, NtpQualityPolicy.isAcceptable(0, 0, 0L, 0L))
+    }
+
 }
