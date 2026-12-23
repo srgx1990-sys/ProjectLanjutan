@@ -1,5 +1,7 @@
 package com.timesync.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -25,6 +27,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etIntervalMs: EditText
     private lateinit var etT1ToT2DelayMs: EditText
     private lateinit var etCorrectionMs: EditText
+    private lateinit var tvReadinessStatus: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,6 +41,7 @@ class MainActivity : AppCompatActivity() {
         etIntervalMs = findViewById(R.id.etIntervalMs)
         etT1ToT2DelayMs = findViewById(R.id.etT1ToT2DelayMs)
         etCorrectionMs = findViewById(R.id.etCorrectionMs)
+        tvReadinessStatus = findViewById(R.id.tvReadinessStatus)
 
         etTargetTime.setText(store.targetTimeStr)
         etIntervalMs.setText(store.intervalMs.toString())
@@ -99,6 +103,18 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnBatterySettings).setOnClickListener {
             startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
+
+        findViewById<Button>(R.id.btnCopyReport).setOnClickListener {
+            val svc = TimesyncAccessibilityService.instance
+            if (svc == null) {
+                Toast.makeText(this, "Service belum aktif; belum ada log sesi.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val report = svc.buildDiagnosticReport()
+            val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("Timesync Report", report))
+            Toast.makeText(this, "Laporan sesi disalin ke clipboard.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun savePrefs() {
@@ -136,5 +152,9 @@ class MainActivity : AppCompatActivity() {
             "Overlay: BELUM AKTIF | Tekan tombol di bawah untuk memberi izin."
         }
         updateSchedulePreview()
+        val biasMs = store.learnedBiasMs
+        val ready = TimesyncAccessibilityService.instance?.readinessSummary()
+            ?: "Status: NO-LOCK (aktifkan Accessibility Service)"
+        tvReadinessStatus.text = "$ready | Bias:${biasMs}ms"
     }
 }

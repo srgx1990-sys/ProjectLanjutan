@@ -3,7 +3,7 @@ package com.timesync.engine
 import android.os.SystemClock
 import java.util.ArrayDeque
 
-class TimesyncEventLog(private val capacity: Int = 80) {
+class TimesyncEventLog(private val capacity: Int = 120) {
     private val entries = ArrayDeque<String>(capacity)
 
     @Synchronized
@@ -16,4 +16,13 @@ class TimesyncEventLog(private val capacity: Int = 80) {
 
     @Synchronized
     fun snapshot(): List<String> = entries.toList()
+
+    @Synchronized
+    fun formatReport(header: String = "Timesync Flight Recorder"): String {
+        val sb = StringBuilder()
+        sb.appendLine(header)
+        sb.appendLine("Entries: ${entries.size}")
+        entries.forEach { sb.appendLine(it) }
+        return sb.toString().trimEnd()
+    }
 }

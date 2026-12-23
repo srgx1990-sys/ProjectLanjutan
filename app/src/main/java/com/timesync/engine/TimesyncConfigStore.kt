@@ -33,6 +33,18 @@ class TimesyncConfigStore(context: Context) {
             ?: "NTP belum di-probe • Tekan Sync / Probe NTP"
         set(value) { prefs.edit().putString("last_probe_summary", value).apply() }
 
+    var learnedBiasMs: Long
+        get() = TimingBounds.clampLearnedBiasMs(prefs.getLong("learned_bias_ms", 0L))
+        set(value) { prefs.edit().putLong("learned_bias_ms", TimingBounds.clampLearnedBiasMs(value)).apply() }
+
+    var learnedT2BiasMs: Long
+        get() = TimingBounds.clampLearnedBiasMs(prefs.getLong("learned_t2_bias_ms", 0L))
+        set(value) { prefs.edit().putLong("learned_t2_bias_ms", TimingBounds.clampLearnedBiasMs(value)).apply() }
+
+    fun resetLearnedBias() {
+        prefs.edit().putLong("learned_bias_ms", 0L).putLong("learned_t2_bias_ms", 0L).apply()
+    }
+
     fun loadT1Marker(): NormalizedPoint =
         NormalizedPoint(prefs.getFloat("t1_x", 0.5f), prefs.getFloat("t1_y", 0.85f))
 
