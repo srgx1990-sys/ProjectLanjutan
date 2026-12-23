@@ -187,6 +187,19 @@ class NtpLatencyOptimizer(
         return if (result.valid) result.state else null
     }
 
+    fun probeAgeMs(nowElapsedMs: Long = SystemClock.elapsedRealtime()): Long? {
+        val p = lastProbe ?: return null
+        return (nowElapsedMs - p.probedAtElapsedMs).coerceAtLeast(0L)
+    }
+
+    fun readinessBadge(staleAfterMs: Long = 60_000L): String {
+        val lock = lockedState ?: return "NO-LOCK"
+        val p = lastProbe
+        if (p == null || !p.valid) return "WEAK"
+        val age = probeAgeMs() ?: return "STALE"
+        return if (age <= staleAfterMs) "SIAP" else "STALE (${age / 1000L}s)"
+    }
+
     private fun jitterMs(values: List<Double>): Double {
         if (values.size < 2) return 0.0
         val diffs = values.zipWithNext { a, b -> abs(b - a) }
