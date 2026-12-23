@@ -208,9 +208,9 @@ class NtpLatencyOptimizer(
             return existing
         }
         val fresh = probeBestCandidate(rounds = 2)
-        if (fresh.state != null) {
-            lockedState = fresh.state
-        }
+        // Clear any previous lock when a fresh probe fails quality validation.
+        // A stale lock must never remain usable after a failed re-lock attempt.
+        lockedState = fresh.state
         return fresh
     }
 
