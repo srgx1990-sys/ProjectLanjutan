@@ -52,6 +52,10 @@ object TimingBounds {
     const val OS_MAX_TAP_DURATION_MS = 60L
     const val OS_SAFE_INTERVAL_STEP_MS = 10L
     const val OS_MAX_INTERVAL_MS = 250L
+    const val MIN_LEARNED_BIAS_MS = -500L
+    const val MAX_LEARNED_BIAS_MS = 500L
+
+    fun clampLearnedBiasMs(value: Long): Long = value.coerceIn(MIN_LEARNED_BIAS_MS, MAX_LEARNED_BIAS_MS)
 
     fun clampDelayMs(value: Long): Long = value.coerceIn(MIN_DELAY_MS, MAX_DELAY_MS)
     fun clampIntervalMs(value: Long): Long = value.coerceIn(MIN_INTERVAL_MS, MAX_INTERVAL_MS)
@@ -113,10 +117,12 @@ data class LockedClockState(
     fun startDelayMs(
         targetEpochMs: Long,
         nowElapsedMs: Long,
-        userCorrectionMs: Long = 0L
+        userCorrectionMs: Long = 0L,
+        learnedBiasMs: Long = 0L
     ): Long {
         val corr = TimingBounds.clampDelayMs(userCorrectionMs)
-        val effectiveTarget = targetEpochMs - corr
+        val bias = TimingBounds.clampLearnedBiasMs(learnedBiasMs)
+        val effectiveTarget = targetEpochMs - corr - bias
         return (effectiveTarget - syncedEpochNow(nowElapsedMs)).coerceAtLeast(0L)
     }
 }
