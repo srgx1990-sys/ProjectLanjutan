@@ -56,23 +56,23 @@ class TimesyncOverlayController(
                     val ms = remainingMs % 1000L
                     val label = String.format(Locale.US, "-%ds.%03d", sec, ms)
                     tvStatus.text = label
-                    tvMiniStatus.text = "TS • $label"
+                    tvMiniStatus.text = "Skipper • $label"
                 } else if (tel?.outcome == ChainOutcome.TEMBUS) {
                     tvStatus.text = "TEMBUS!"
-                    tvMiniStatus.text = "TS • TEMBUS!"
+                    tvMiniStatus.text = "Skipper • TEMBUS!"
                     armedTargetEpochMs = null
                     onActiveStateChanged(false)
                 } else if (tel != null && tel.t2Dispatched > 0) {
                     val label = "ORDER #${tel.t2Dispatched}"
                     tvStatus.text = label
-                    tvMiniStatus.text = "TS • $label"
+                    tvMiniStatus.text = "Skipper • $label"
                 } else {
                     tvStatus.text = "WAIT T1"
-                    tvMiniStatus.text = "TS • WAIT T1"
+                    tvMiniStatus.text = "Skipper • WAIT T1"
                 }
             } else if (lock == null && engine.currentMode() == SessionMode.NONE && armedTargetEpochMs == null) {
                 tvStatus.text = "NO-LOCK"
-                tvMiniStatus.text = "TS • NO-LOCK"
+                tvMiniStatus.text = "Skipper • NO-LOCK"
             }
             mainHandler.postDelayed(this, 33L)
         }
@@ -217,7 +217,7 @@ class TimesyncOverlayController(
                 ChainOutcome.TEMBUS -> {
                     armedTargetEpochMs = null
                     tvStatus.text = "TEMBUS!"
-                    tvMiniStatus.text = "TS • TEMBUS!"
+                    tvMiniStatus.text = "Skipper • TEMBUS!"
                     renderWarToggle(isActive = false)
                     renderSpamToggle(isActive = false)
                     onActiveStateChanged(false)
@@ -225,14 +225,14 @@ class TimesyncOverlayController(
                 ChainOutcome.COMPLETED_MAX, ChainOutcome.STOPPED, ChainOutcome.IDLE -> {
                     armedTargetEpochMs = null
                     tvStatus.text = telemetry.statusLabel
-                    tvMiniStatus.text = "TS • ${telemetry.statusLabel}"
+                    tvMiniStatus.text = "Skipper • ${telemetry.statusLabel}"
                     renderWarToggle(isActive = false)
                     renderSpamToggle(isActive = false)
                     onActiveStateChanged(false)
                 }
                 ChainOutcome.SPAMMING -> {
                     tvStatus.text = telemetry.statusLabel
-                    tvMiniStatus.text = "TS • ${telemetry.statusLabel}"
+                    tvMiniStatus.text = "Skipper • ${telemetry.statusLabel}"
                     renderWarToggle(isActive = false)
                     renderSpamToggle(isActive = true)
                     onActiveStateChanged(true)
@@ -240,10 +240,10 @@ class TimesyncOverlayController(
                 ChainOutcome.RUNNING -> {
                     if (telemetry.mode == SessionMode.DRY_RUN_TEST) {
                         tvStatus.text = telemetry.statusLabel
-                        tvMiniStatus.text = "TS • ${telemetry.statusLabel}"
+                        tvMiniStatus.text = "Skipper • ${telemetry.statusLabel}"
                     } else if (armedTargetEpochMs == null || telemetry.t2Dispatched > 0) {
                         tvStatus.text = telemetry.statusLabel
-                        tvMiniStatus.text = "TS • ${telemetry.statusLabel}"
+                        tvMiniStatus.text = "Skipper • ${telemetry.statusLabel}"
                     }
                     renderSpamToggle(isActive = false)
                     renderWarToggle(isActive = telemetry.mode == SessionMode.SCHEDULED_WAR)
@@ -267,7 +267,7 @@ class TimesyncOverlayController(
         val label = if (lock != null) "±${lock.rttMs}ms" else "NO-LOCK"
         if (engine.currentMode() == SessionMode.NONE && armedTargetEpochMs == null) {
             tvStatus.text = label
-            tvMiniStatus.text = "TS • $label"
+            tvMiniStatus.text = "Skipper • $label"
         }
     }
 
@@ -288,7 +288,7 @@ class TimesyncOverlayController(
         if (minimize) {
             barCapsule.visibility = View.GONE
             barMinimized.visibility = View.VISIBLE
-            tvMiniStatus.text = "TS • ${tvStatus.text}"
+            tvMiniStatus.text = "Skipper • ${tvStatus.text}"
         } else {
             barMinimized.visibility = View.GONE
             barCapsule.visibility = View.VISIBLE
