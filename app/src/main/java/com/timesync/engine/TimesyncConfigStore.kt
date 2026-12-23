@@ -1,9 +1,7 @@
 package com.timesync.engine
 
 import android.content.Context
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Locale
 
 /**
  * Single source of truth untuk semua konfigurasi tersimpan (SharedPreferences).
@@ -60,21 +58,19 @@ class TimesyncConfigStore(context: Context) {
     }
 
     fun resolveTargetEpochMs(nowEpochMs: Long, rawTime: String = targetTimeStr): Pair<Long, Boolean> {
-        val fmt = if (rawTime.contains(".")) {
-            SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
-        } else {
-            SimpleDateFormat("HH:mm:ss", Locale.US)
+        val parsed = try {
+            ScheduleTimeParser.parse(rawTime)
+        } catch (e: Exception) {
+            throw IllegalArgumentException("Format waktu tidak valid. Gunakan HH:mm:ss atau HH:mm:ss.SSS.", e)
         }
-        fmt.isLenient = false
-        val parsed = fmt.parse(rawTime) ?: return Pair(nowEpochMs + 5000L, false)
-        val pCal = Calendar.getInstance().apply { time = parsed }
+
         var nextDay = false
         val targetCal = Calendar.getInstance().apply {
             timeInMillis = nowEpochMs
-            set(Calendar.HOUR_OF_DAY, pCal.get(Calendar.HOUR_OF_DAY))
-            set(Calendar.MINUTE, pCal.get(Calendar.MINUTE))
-            set(Calendar.SECOND, pCal.get(Calendar.SECOND))
-            set(Calendar.MILLISECOND, pCal.get(Calendar.MILLISECOND))
+            set(Calendar.HOUR_OF_DAY, parsed.hour)
+            set(Calendar.MINUTE, parsed.minute)
+            set(Calendar.SECOND, parsed.second)
+            set(Calendar.MILLISECOND, parsed.nano / 1_000_000)
             if (timeInMillis <= nowEpochMs) {
                 add(Calendar.DAY_OF_YEAR, 1)
                 nextDay = true
