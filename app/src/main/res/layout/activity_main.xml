@@ -209,5 +209,23 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="Buka Pengaturan Baterai (HyperOS/Android 15)" />
+
+        <TextView
+            android:id="@+id/tvReadinessStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Status: NO-LOCK"
+            android:textColor="#94A3B8"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnCopyReport"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:backgroundTint="#1E293B"
+            android:text="SALIN LAPORAN SESI (FLIGHT RECORDER)"
+            android:textColor="#E2E8F0" />
     </LinearLayout>
 </ScrollView>
