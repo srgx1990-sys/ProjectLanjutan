@@ -2,6 +2,8 @@ name: Android Debug Build
 
 on:
   push:
+    branches: [main, 'implementation/**']
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
@@ -31,6 +33,8 @@ jobs:
           accept-android-sdk-licenses: true
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Run JVM unit tests
+        run: gradle --no-daemon testDebugUnitTest
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Upload APK artifact
