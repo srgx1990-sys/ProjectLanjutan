@@ -19,5 +19,4 @@
     android:text="07:59:40.00"
     android:textColor="#F8FAFC"
     android:textSize="17sp"
-    android:textStyle="bold"
     android:textStyle="bold" />
