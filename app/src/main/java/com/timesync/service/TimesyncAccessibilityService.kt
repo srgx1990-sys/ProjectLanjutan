@@ -70,8 +70,8 @@ class TimesyncAccessibilityService : AccessibilityService() {
             val h = cal.get(Calendar.HOUR_OF_DAY)
             val m = cal.get(Calendar.MINUTE)
             val s = cal.get(Calendar.SECOND)
-            val tenth = (cal.get(Calendar.MILLISECOND) / 100)
-            clockView?.text = String.format(Locale.US, "%02d:%02d:%02d.%d", h, m, s, tenth)
+            val centi = (cal.get(Calendar.MILLISECOND) / 10)
+            clockView?.text = String.format(Locale.US, "%02d:%02d:%02d.%02d", h, m, s, centi)
             mainHandler.postDelayed(this, 100L)
         }
     }
@@ -87,11 +87,82 @@ class TimesyncAccessibilityService : AccessibilityService() {
         t1Norm = store.loadT1Marker()
         t2Norm = store.loadT2Marker()
 
+        wireAutoCalibration()
         if (canShowOverlay()) {
             relaunchAndLockNtp()
         } else {
             Log.w("TimesyncService", "SYSTEM_ALERT_WINDOW belum diizinkan; overlay ditunda.")
         }
+    }
+
+    fun resetLearnedBias() {
+        store.resetLearnedBias()
+        engine.eventLog.record("BIAS_RESET", "learnedBiasMs=0")
+    }
+
+    private fun wireAutoCalibration() {
+        engine.setT1DeltaListener { deltaMs ->
+            val lock = optimizer.currentLock()
+            val lockFreshAndHealthy = lock != null &&
+                lock.rttMs <= 250L &&
+                lock.spreadMs <= 120L &&
+                (SystemClock.elapsedRealtime() - lock.lockedAtElapsedMs) <= 180_000L
+
+            val snap = engine.snapshot()
+            val noOsRejectOrCancel = snap.t1Cancelled == 0 && snap.t2Cancelled == 0 && snap.lastErrorFeedback == null
+
+            if (!lockFreshAndHealthy || !noOsRejectOrCancel) {
+                engine.eventLog.record(
+                    "AUTO_BIAS_SKIP",
+                    "delta=${deltaMs}ms healthy=$lockFreshAndHealthy clean=$noOsRejectOrCancel"
+                )
+                return@setT1DeltaListener
+            }
+
+            val absDelta = kotlin.math.abs(deltaMs)
+            if (absDelta in 40L..1200L) {
+                val prev = store.learnedBiasMs
+                val step = (deltaMs * 0.25).toLong().coerceIn(-120L, 120L)
+                val updated = com.timesync.engine.TimingBounds.clampLearnedBiasMs(prev + step)
+                store.learnedBiasMs = updated
+                engine.eventLog.record("AUTO_BIAS", "delta=${deltaMs}ms step=${step}ms bias ${prev}->${updated}ms")
+            }
+        }
+        engine.setT2BiasListener { stepMs ->
+            val lock = optimizer.currentLock()
+            val lockHealthy = lock != null &&
+                lock.rttMs <= 250L &&
+                lock.spreadMs <= 120L &&
+                (SystemClock.elapsedRealtime() - lock.lockedAtElapsedMs) <= 180_000L
+            val snap = engine.snapshot()
+            if (!lockHealthy || snap.t2Cancelled != 0 || snap.lastErrorFeedback != null) {
+                engine.eventLog.record("AUTO_T2_SKIP", "step=${stepMs}ms")
+                return@setT2BiasListener
+            }
+            val prev = store.learnedT2BiasMs
+            val updated = com.timesync.engine.TimingBounds.clampLearnedBiasMs(prev + stepMs)
+            store.learnedT2BiasMs = updated
+            engine.eventLog.record("AUTO_T2_BIAS", "step=${stepMs}ms bias ${prev}->${updated}ms")
+        }
+    }
+
+    fun buildDiagnosticReport(): String {
+        val lock = optimizer.currentLock()
+        val readiness = optimizer.readinessBadge()
+        val header = buildString {
+            append("Timesync Report | Status=$readiness")
+            if (lock != null) {
+                append(" | srv=${lock.bestServer} off=${lock.lockedOffsetMs}ms rtt=${lock.rttMs}ms spread=${lock.spreadMs}ms")
+            }
+            append(" | cfgTarget=${store.targetTimeStr} jeda=${store.t1ToT2DelayMs}ms int=${store.intervalMs}ms corr=${store.correctionMs}ms")
+        }
+        return engine.eventLog.formatReport(header)
+    }
+
+    fun readinessSummary(): String {
+        val lock = optimizer.currentLock() ?: return "Status: NO-LOCK (tekan Launch untuk lock NTP)"
+        val badge = optimizer.readinessBadge()
+        return "Status: $badge | ${lock.bestServer} off=${lock.lockedOffsetMs}ms rtt=${lock.rttMs}ms"
     }
 
     fun probeBestNtp(onComplete: ((String) -> Unit)? = null) {
@@ -116,11 +187,18 @@ class TimesyncAccessibilityService : AccessibilityService() {
         barController?.updateLockIdleLabel()
 
         ntpExecutor.execute {
-            val result = optimizer.lockFromProbeOrFresh(maxAgeMs = 120_000L)
-            val summary = result.toOneLineSummary()
+            val result = optimizer.lockFromProbeOrFresh(maxAgeMs = 0L)
+            val baseSummary = result.toOneLineSummary()
+            val biasMs = store.learnedBiasMs
+            val summary = if (biasMs != 0L) "$baseSummary • Bias:%+dms".format(Locale.US, biasMs) else baseSummary
             store.lastProbeSummary = summary
             Log.i("TimesyncService", "NTP locked on launch: $summary")
-            engine.eventLog.record("NTP_LOCK", summary)
+            val st = result.state
+            val detail = if (st != null) {
+                "$summary | srv=${st.bestServer} at=${st.lockedAtElapsedMs}"
+            } else summary
+            Log.i("TimesyncService", "NTP_LOCK $detail")
+            engine.eventLog.record("NTP_LOCK", detail)
             mainHandler.post {
                 barController?.updateLockIdleLabel()
                 barController?.setFeedbackMessage(summary)
@@ -180,7 +258,8 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                y = 90
+                val dm = resources.displayMetrics
+                y = (44f * dm.density).toInt().coerceAtMost((dm.heightPixels / 4).coerceAtLeast(44))
             }
 
             barController = TimesyncOverlayController(
@@ -212,7 +291,9 @@ class TimesyncAccessibilityService : AccessibilityService() {
                         ),
                         respectInsets = false,
                         t1ExactPoint = t1Exact,
-                        t2ExactPoint = t2Exact
+                        t2ExactPoint = t2Exact,
+                        learnedBiasMs = store.learnedBiasMs,
+                        learnedT2BiasMs = store.learnedT2BiasMs
                     )
                 },
                 onStartSpamT2 = { intervalMs ->
@@ -259,8 +340,11 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.END
-                x = 24
-                y = 220
+                val dm = resources.displayMetrics
+                val safeMarginX = (16f * dm.density).toInt()
+                val safeTopY = (68f * dm.density).toInt()
+                x = safeMarginX.coerceAtMost((dm.widthPixels / 4).coerceAtLeast(16))
+                y = safeTopY.coerceAtMost((dm.heightPixels / 3).coerceAtLeast(64))
             }
             attachDraggable(tv, params)
             windowManager.addView(tv, params)
