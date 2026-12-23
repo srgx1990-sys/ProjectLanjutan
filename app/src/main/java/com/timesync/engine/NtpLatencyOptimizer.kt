@@ -8,6 +8,23 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sqrt
 
+/**
+ * A clock lock is accepted only when the configured quorum is complete and
+ * the selected servers agree within the allowed spread/RTT bounds.
+ */
+object NtpQualityPolicy {
+    fun isAcceptable(
+        quorumCount: Int,
+        quorumTarget: Int,
+        spreadMs: Long,
+        bestRttMs: Long
+    ): Boolean =
+        quorumTarget > 0 &&
+            quorumCount >= quorumTarget &&
+            spreadMs in 0L..250L &&
+            bestRttMs in 0L..250L
+}
+
 data class NtpProbeResult(
     val valid: Boolean,
     val quorumCount: Int,
@@ -59,69 +76,92 @@ class NtpLatencyOptimizer(
      */
     fun probeBestCandidate(rounds: Int = 2): NtpProbeResult {
         var bestResult: NtpProbeResult? = null
+
         repeat(rounds.coerceAtLeast(1)) {
             val pool = java.util.concurrent.Executors.newFixedThreadPool(
                 servers.size.coerceAtLeast(1)
             )
             val reports = try {
-                val futures = servers.map { host ->
-                    host to pool.submit(java.util.concurrent.Callable {
-                        (0 until samplesPerServer).mapNotNull { queryOnce(host) }
-                    })
+                val tasks = servers.map { host ->
+                    java.util.concurrent.Callable {
+                        host to (0 until samplesPerServer).mapNotNull { queryOnce(host) }
+                    }
                 }
-                futures.mapNotNull { (host, future) ->
-                    val samples = try {
-                        future.get((timeoutMs * samplesPerServer + 600).toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
+                val timeout = (timeoutMs.toLong() * samplesPerServer + 1_000L)
+                    .coerceAtLeast(timeoutMs.toLong())
+                val futures = pool.invokeAll(
+                    tasks,
+                    timeout,
+                    java.util.concurrent.TimeUnit.MILLISECONDS
+                )
+
+                futures.mapNotNull { future ->
+                    val (host, samples) = try {
+                        future.get()
                     } catch (_: Exception) {
-                        emptyList()
+                        return@mapNotNull null
                     }
                     if (samples.isEmpty()) return@mapNotNull null
 
-                val rtts = samples.map { it.rttMs }.sorted()
-                val medianRtt = rtts[rtts.size / 2]
-                val cap = maxOf(180L, (medianRtt * 1.8).toLong())
-                val clean = samples.filter { it.rttMs <= cap }.ifEmpty { samples }
+                    val rtts = samples.map { it.rttMs }.sorted()
+                    val medianRtt = rtts[rtts.size / 2]
+                    val cap = maxOf(180L, (medianRtt * 1.8).toLong())
+                    val clean = samples.filter { it.rttMs <= cap }.ifEmpty { samples }
 
-                val offsets = clean.map { it.offsetMs }.sorted()
-                val medianOffset = offsets[offsets.size / 2]
-                val spread = offsets.last() - offsets.first()
-                val bestRtt = clean.minOf { it.rttMs }
-                val jitter = jitterMs(clean.map { it.offsetMs.toDouble() })
-                val score = (bestRtt * 1.2) + (spread * 0.9) + (jitter * 1.5)
+                    val offsets = clean.map { it.offsetMs }.sorted()
+                    val medianOffset = offsets[offsets.size / 2]
+                    val spread = offsets.last() - offsets.first()
+                    val bestRtt = clean.minOf { it.rttMs }
+                    val jitter = jitterMs(clean.map { it.offsetMs.toDouble() })
+                    val score = (bestRtt * 1.2) + (spread * 0.9) + (jitter * 1.5)
 
                     ServerReport(host, medianOffset, bestRtt, spread, jitter, score)
-                }
+                }.sortedBy { it.score }
             } finally {
                 pool.shutdownNow()
-            }.sortedBy { it.score }
+            }
 
             if (reports.isNotEmpty()) {
                 val quorumTarget = minOf(3, servers.size)
                 val quorumSlice = reports.take(quorumTarget)
                 val quorumOffsets = quorumSlice.map { it.medianOffsetMs }.sorted()
                 val quorumOffset = quorumOffsets[quorumOffsets.size / 2]
-                val quorumSpread = (quorumSlice.maxOf { it.medianOffsetMs } - quorumSlice.minOf { it.medianOffsetMs })
+                val quorumSpread = if (quorumOffsets.size > 1) {
+                    quorumOffsets.last() - quorumOffsets.first()
+                } else {
+                    0L
+                }
                 val winner = reports.first()
                 val nowElapsed = SystemClock.elapsedRealtime()
                 val nowWall = System.currentTimeMillis()
-                val valid = quorumSlice.size >= quorumTarget && quorumSpread <= 250L && winner.bestRttMs <= 250L
-
-                val state = LockedClockState(
-                    bestServer = winner.server,
-                    lockedWallEpochMs = nowWall,
-                    lockedOffsetMs = quorumOffset,
-                    lockedAtElapsedMs = nowElapsed,
-                    rttMs = winner.bestRttMs,
-                    spreadMs = maxOf(winner.spreadMs, quorumSpread),
-                    jitterMs = winner.jitterMs
+                val combinedSpread = maxOf(winner.spreadMs, quorumSpread)
+                val valid = NtpQualityPolicy.isAcceptable(
+                    quorumCount = quorumSlice.size,
+                    quorumTarget = quorumTarget,
+                    spreadMs = combinedSpread,
+                    bestRttMs = winner.bestRttMs
                 )
+
+                val state = if (valid) {
+                    LockedClockState(
+                        bestServer = winner.server,
+                        lockedWallEpochMs = nowWall,
+                        lockedOffsetMs = quorumOffset,
+                        lockedAtElapsedMs = nowElapsed,
+                        rttMs = winner.bestRttMs,
+                        spreadMs = combinedSpread,
+                        jitterMs = winner.jitterMs
+                    )
+                } else {
+                    null
+                }
                 val candidate = NtpProbeResult(
                     valid = valid,
                     quorumCount = quorumSlice.size,
                     quorumTarget = quorumTarget,
                     offsetMs = quorumOffset,
                     rttMs = winner.bestRttMs,
-                    spreadMs = maxOf(winner.spreadMs, quorumSpread),
+                    spreadMs = combinedSpread,
                     jitterMs = winner.jitterMs,
                     bestServer = winner.server,
                     probedAtElapsedMs = nowElapsed,
@@ -168,9 +208,9 @@ class NtpLatencyOptimizer(
             return existing
         }
         val fresh = probeBestCandidate(rounds = 2)
-        if (fresh.state != null) {
-            lockedState = fresh.state
-        }
+        // Clear any previous lock when a fresh probe fails quality validation.
+        // A stale lock must never remain usable after a failed re-lock attempt.
+        lockedState = fresh.state
         return fresh
     }
 

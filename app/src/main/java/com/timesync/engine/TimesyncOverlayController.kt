@@ -105,7 +105,15 @@ class TimesyncOverlayController(
                     tvFeedback.text = "Relaunch floating dari MainActivity untuk mengunci NTP."
                     return@setOnClickListener
                 }
-                val target = getTargetEpochMs()
+                val target = try {
+                    getTargetEpochMs()
+                } catch (e: IllegalArgumentException) {
+                    tvStatus.text = "WAKTU INVALID"
+                    tvFeedback.visibility = View.VISIBLE
+                    tvFeedback.text = e.message
+                        ?: "Format jadwal tidak valid. Gunakan HH:mm:ss atau HH:mm:ss.SSS."
+                    return@setOnClickListener
+                }
                 val interval = getIntervalMs()
                 armedTargetEpochMs = target
                 refreshIntervalBadge(interval)

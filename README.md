@@ -29,4 +29,6 @@ Repository Android standalone (**Timesync War Console v7**) yang sudah dirapikan
 - `MAX_DELAY_MS`: `5000L`
 - NTP auto-calibration freshness window: `<= 300_000L` (300s)
 - T1 & T2 learned bias wiring: active via `startChainNormalized` & `TimesyncConfigStore`
-- NTP probe: parallelized across servers with `timeoutMs = 650`
+- NTP probe: parallelized across servers with `timeoutMs = 650` and a strict quorum/spread/RTT quality gate
+- Schedule parser: strict `HH:mm:ss` / `HH:mm:ss.SSS`; invalid input is rejected, never converted to a 5-second fallback
+- Markers: 72dp independent touch targets with centered 48dp T1/T2 visuals

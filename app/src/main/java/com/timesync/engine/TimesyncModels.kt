@@ -1,6 +1,26 @@
 package com.timesync.engine
 
 import android.graphics.PointF
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
+import java.time.format.ResolverStyle
+import java.time.temporal.ChronoField
+import java.util.Locale
+
+/** Strict parser: accepts HH:mm:ss or HH:mm:ss.SSS and rejects invalid input. */
+object ScheduleTimeParser {
+    private val formatter: DateTimeFormatter =
+        DateTimeFormatterBuilder()
+            .appendPattern("HH:mm:ss")
+            .optionalStart()
+            .appendFraction(ChronoField.NANO_OF_SECOND, 3, 3, true)
+            .optionalEnd()
+            .toFormatter(Locale.US)
+            .withResolverStyle(ResolverStyle.STRICT)
+
+    fun parse(value: String): LocalTime = LocalTime.parse(value.trim(), formatter)
+}
 
 enum class SessionMode {
     NONE,
@@ -39,25 +59,43 @@ object TimingBounds {
     fun clampOrders(value: Int): Int = value.coerceIn(1, MAX_ORDERS)
 }
 
+data class ScreenCoordinates(val x: Float, val y: Float)
+
 data class NormalizedPoint(
     val xRatio: Float,
     val yRatio: Float
 ) {
-    fun toScreenPoint(widthPx: Int, heightPx: Int, offsetX: Float = 0f, offsetY: Float = 0f): PointF {
+    /** Pure coordinate conversion used by tests and non-Android calculations. */
+    fun toScreenCoordinates(
+        widthPx: Int,
+        heightPx: Int,
+        offsetX: Float = 0f,
+        offsetY: Float = 0f
+    ): ScreenCoordinates {
         val safeW = widthPx.coerceAtLeast(1)
         val safeH = heightPx.coerceAtLeast(1)
         val x = (xRatio.coerceIn(0f, 1f) * safeW + offsetX).coerceIn(0f, (safeW - 1).toFloat())
         val y = (yRatio.coerceIn(0f, 1f) * safeH + offsetY).coerceIn(0f, (safeH - 1).toFloat())
-        return PointF(x, y)
+        return ScreenCoordinates(x, y)
     }
 
-    fun toScreenPointExact(widthPx: Int, heightPx: Int): PointF {
+    fun toScreenPoint(widthPx: Int, heightPx: Int, offsetX: Float = 0f, offsetY: Float = 0f): PointF {
+        val point = toScreenCoordinates(widthPx, heightPx, offsetX, offsetY)
+        return PointF(point.x, point.y)
+    }
+
+    fun toScreenCoordinatesExact(widthPx: Int, heightPx: Int): ScreenCoordinates {
         val safeW = widthPx.coerceAtLeast(1).toFloat()
         val safeH = heightPx.coerceAtLeast(1).toFloat()
-        return PointF(
+        return ScreenCoordinates(
             (xRatio.coerceIn(0f, 1f) * safeW).coerceIn(0f, safeW - 1f),
             (yRatio.coerceIn(0f, 1f) * safeH).coerceIn(0f, safeH - 1f)
         )
+    }
+
+    fun toScreenPointExact(widthPx: Int, heightPx: Int): PointF {
+        val point = toScreenCoordinatesExact(widthPx, heightPx)
+        return PointF(point.x, point.y)
     }
 
     companion object {
