@@ -5,39 +5,41 @@
     android:gravity="center_horizontal"
     android:orientation="vertical">
 
-    <!-- Expanded Capsule -->
     <LinearLayout
         android:id="@+id/barCapsule"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_pill_dark"
+        android:elevation="10dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="12dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="8dp"
-        android:paddingBottom="6dp">
+        android:paddingStart="10dp"
+        android:paddingTop="7dp"
+        android:paddingEnd="9dp"
+        android:paddingBottom="7dp">
 
         <TextView
             android:id="@+id/tvStatus"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="6dp"
+            android:layout_marginStart="2dp"
+            android:layout_marginEnd="8dp"
             android:fontFamily="monospace"
             android:text="NO-LOCK"
-            android:textColor="#38BDF8"
+            android:textColor="#6EE7D2"
             android:textSize="11sp"
             android:textStyle="bold" />
 
         <Button
             android:id="@+id/btnToggleStartStop"
             android:layout_width="wrap_content"
-            android:layout_height="34dp"
+            android:layout_height="36dp"
             android:layout_marginEnd="5dp"
             android:background="@drawable/bg_btn_mulai"
-            android:minWidth="60dp"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
+            android:minWidth="62dp"
+            android:minHeight="36dp"
+            android:paddingStart="11dp"
+            android:paddingEnd="11dp"
             android:text="MULAI"
             android:textAllCaps="true"
             android:textColor="#FFFFFF"
@@ -47,10 +49,11 @@
         <Button
             android:id="@+id/btnToggleSpam"
             android:layout_width="wrap_content"
-            android:layout_height="34dp"
+            android:layout_height="36dp"
             android:layout_marginEnd="5dp"
             android:background="@drawable/bg_btn_spam"
             android:minWidth="56dp"
+            android:minHeight="36dp"
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
             android:text="Spam"
@@ -62,24 +65,25 @@
         <TextView
             android:id="@+id/tvIntervalBadge"
             android:layout_width="wrap_content"
-            android:layout_height="34dp"
+            android:layout_height="36dp"
             android:layout_marginEnd="5dp"
             android:background="@drawable/bg_btn_interval"
             android:gravity="center"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp"
             android:text="115ms"
-            android:textColor="#F8FAFC"
+            android:textColor="#E5F1FC"
             android:textSize="11sp"
             android:textStyle="bold" />
 
         <Button
             android:id="@+id/btnTest"
             android:layout_width="wrap_content"
-            android:layout_height="34dp"
+            android:layout_height="36dp"
             android:layout_marginEnd="5dp"
             android:background="@drawable/bg_btn_tes"
             android:minWidth="48dp"
+            android:minHeight="36dp"
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
             android:text="Test"
@@ -91,7 +95,7 @@
         <TextView
             android:id="@+id/btnMinimize"
             android:layout_width="30dp"
-            android:layout_height="34dp"
+            android:layout_height="36dp"
             android:layout_marginEnd="4dp"
             android:background="@drawable/bg_btn_interval"
             android:gravity="center"
@@ -103,37 +107,37 @@
         <ImageButton
             android:id="@+id/btnClose"
             android:layout_width="30dp"
-            android:layout_height="34dp"
+            android:layout_height="36dp"
             android:background="@drawable/bg_btn_close"
             android:contentDescription="Tutup"
             android:src="@android:drawable/ic_menu_close_clear_cancel"
             android:tint="#FFFFFF" />
     </LinearLayout>
 
-    <!-- Minimized Pill -->
     <LinearLayout
         android:id="@+id/barMinimized"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_pill_dark"
+        android:elevation="10dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="12dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="6dp"
+        android:paddingStart="13dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="13dp"
+        android:paddingBottom="8dp"
         android:visibility="gone">
 
         <TextView
             android:id="@+id/tvMiniStatus"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:singleLine="true"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:ellipsize="end"
             android:fontFamily="monospace"
+            android:maxLines="1"
+            android:singleLine="true"
             android:text="TS • NO-LOCK"
-            android:textColor="#38BDF8"
+            android:textColor="#6EE7D2"
             android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -142,12 +146,13 @@
         android:id="@+id/tvFeedback"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:background="#CC0F172A"
-        android:paddingStart="10dp"
-        android:paddingTop="2dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="2dp"
+        android:layout_marginTop="5dp"
+        android:background="@drawable/bg_surface_card"
+        android:elevation="8dp"
+        android:paddingStart="11dp"
+        android:paddingTop="5dp"
+        android:paddingEnd="11dp"
+        android:paddingBottom="5dp"
         android:text=""
         android:textColor="#FDE68A"
         android:textSize="10sp"
