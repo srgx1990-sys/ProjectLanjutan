@@ -217,7 +217,7 @@ class MainActivity : AppCompatActivity() {
         val interval = etIntervalMs.text.toString().toLongOrNull() ?: return null
         val delay = etT1ToT2DelayMs.text.toString().toLongOrNull() ?: return null
         val correction = etCorrectionMs.text.toString().toLongOrNull() ?: return null
-        if (interval !in 10L..5000L || delay !in 0L..5000L || correction !in 0L..5000L) return null
+        if (interval !in 10L..5000L || delay !in 0L..7000L || correction !in 0L..7000L) return null
         return com.timesync.engine.WarProfile(name, interval, delay, correction)
     }
 
