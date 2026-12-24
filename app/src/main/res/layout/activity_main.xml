@@ -2,12 +2,14 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0F172A"
+    android:background="#0A1220"
+    android:clipToPadding="false"
+    android:fillViewport="true"
     android:fitsSystemWindows="true"
-    android:paddingStart="20dp"
-    android:paddingTop="36dp"
-    android:paddingEnd="20dp"
-    android:paddingBottom="24dp">
+    android:paddingStart="18dp"
+    android:paddingTop="22dp"
+    android:paddingEnd="18dp"
+    android:paddingBottom="28dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -15,217 +17,372 @@
         android:orientation="vertical">
 
         <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="TIMESYNC  /  CONTROL CENTER"
+            android:textColor="#55D6BE"
+            android:textSize="11sp"
+            android:letterSpacing="0.12"
+            android:textStyle="bold" />
+
+        <TextView
             android:id="@+id/tvTitle"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Timesync War Console v7"
-            android:textColor="#F8FAFC"
-            android:textSize="22sp"
+            android:layout_marginTop="5dp"
+            android:text="War Console"
+            android:textColor="#F3F7FC"
+            android:textSize="28sp"
             android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/tvPermissionStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Memeriksa izin..."
-            android:textColor="#94A3B8" />
-
-        <TextView
-            android:id="@+id/tvNtpTelemetry"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:background="#1E293B"
-            android:fontFamily="monospace"
-            android:padding="10dp"
-            android:text="NTP belum di-probe • Tekan Sync / Probe NTP"
-            android:textColor="#38BDF8"
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/btnProbeNtp"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:backgroundTint="#0284C7"
-            android:text="Sync / Probe NTP (Cari Best Time)"
-            android:textColor="#FFFFFF" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="Target Waktu Mulai (HH:mm:ss.SSS)"
-            android:textColor="#E2E8F0"
-            android:textStyle="bold" />
-
-        <EditText
-            android:id="@+id/etTargetTime"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="6dp"
-            android:background="#1E293B"
-            android:fontFamily="monospace"
-            android:hint="08:00:00.000"
-            android:inputType="text"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:text="08:00:00.000"
-            android:textColor="#F8FAFC" />
-
-        <TextView
-            android:id="@+id/tvSchedulePreview"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:fontFamily="monospace"
-            android:text="Selisih: -"
-            android:textColor="#38BDF8"
-            android:textSize="12sp" />
+            android:layout_marginTop="3dp"
+            android:layout_marginBottom="18dp"
+            android:text="Pengaturan sinkronisasi dan eksekusi"
+            android:textColor="#8FA4BC"
+            android:textSize="13sp" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:orientation="horizontal">
+            android:background="@drawable/bg_surface_card"
+            android:orientation="vertical"
+            android:padding="16dp">
 
-            <LinearLayout
-                android:layout_width="0dp"
+            <TextView
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
+                android:text="STATUS SISTEM"
+                android:textColor="#55D6BE"
+                android:textSize="11sp"
+                android:letterSpacing="0.08"
+                android:textStyle="bold" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Interval T2 (ms)"
-                    android:textColor="#E2E8F0"
-                    android:textSize="12sp" />
-
-                <EditText
-                    android:id="@+id/etIntervalMs"
-                    android:layout_width="match_parent"
-                    android:layout_height="46dp"
-                    android:layout_marginTop="4dp"
-                    android:background="#1E293B"
-                    android:inputType="number"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:text="115"
-                    android:textColor="#F8FAFC" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="0dp"
+            <TextView
+                android:id="@+id/tvPermissionStatus"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
+                android:layout_marginTop="8dp"
+                android:text="Memeriksa izin..."
+                android:textColor="#DCE7F3"
+                android:textSize="13sp" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Jeda T1→T2 (ms)"
-                    android:textColor="#E2E8F0"
-                    android:textSize="12sp" />
-
-                <EditText
-                    android:id="@+id/etT1ToT2DelayMs"
-                    android:layout_width="match_parent"
-                    android:layout_height="46dp"
-                    android:layout_marginTop="4dp"
-                    android:background="#1E293B"
-                    android:inputType="number"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:text="0"
-                    android:textColor="#F8FAFC" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="0dp"
+            <TextView
+                android:id="@+id/tvReadinessStatus"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Koreksi T1 (ms)"
-                    android:textColor="#E2E8F0"
-                    android:textSize="12sp" />
-
-                <EditText
-                    android:id="@+id/etCorrectionMs"
-                    android:layout_width="match_parent"
-                    android:layout_height="46dp"
-                    android:layout_marginTop="4dp"
-                    android:background="#1E293B"
-                    android:inputType="numberSigned"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:text="0"
-                    android:textColor="#F8FAFC" />
-            </LinearLayout>
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_field"
+                android:padding="11dp"
+                android:text="Status: NO-LOCK"
+                android:textColor="#9DB3CA"
+                android:textSize="12sp" />
         </LinearLayout>
 
-        <Button
-            android:id="@+id/btnSaveSchedule"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="Simpan Jadwal &amp; Konfigurasi War" />
+            android:background="@drawable/bg_surface_card"
+            android:orientation="vertical"
+            android:padding="16dp">
 
-        <Button
-            android:id="@+id/btnLaunchOverlay"
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="01  /  TIME SYNCHRONIZATION"
+                android:textColor="#55D6BE"
+                android:textSize="11sp"
+                android:letterSpacing="0.06"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvNtpTelemetry"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_field"
+                android:fontFamily="monospace"
+                android:padding="12dp"
+                android:text="NTP belum di-probe • Tekan Sync / Probe NTP"
+                android:textColor="#79D9E8"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnProbeNtp"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_btn_secondary"
+                android:minHeight="48dp"
+                android:text="SYNC  /  PROBE NTP"
+                android:textAllCaps="false"
+                android:textColor="#EAF4FF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:backgroundTint="#16A34A"
-            android:text="Launch / Relaunch Floating &amp; Marker (Lock NTP)"
-            android:textColor="#FFFFFF" />
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_surface_card"
+            android:orientation="vertical"
+            android:padding="16dp">
 
-        <Button
-            android:id="@+id/btnOverlayPermission"
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="02  /  EXECUTION SCHEDULE"
+                android:textColor="#55D6BE"
+                android:textSize="11sp"
+                android:letterSpacing="0.06"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="Target waktu mulai"
+                android:textColor="#DCE7F3"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <EditText
+                android:id="@+id/etTargetTime"
+                android:layout_width="match_parent"
+                android:layout_height="50dp"
+                android:layout_marginTop="7dp"
+                android:background="@drawable/bg_field"
+                android:fontFamily="monospace"
+                android:hint="08:00:00.000"
+                android:inputType="text"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:singleLine="true"
+                android:text="08:00:00.000"
+                android:textColor="#F3F7FC"
+                android:textColorHint="#71869E"
+                android:textSize="16sp" />
+
+            <TextView
+                android:id="@+id/tvSchedulePreview"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="9dp"
+                android:fontFamily="monospace"
+                android:text="Selisih: -"
+                android:textColor="#79D9E8"
+                android:textSize="12sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="Parameter eksekusi"
+                android:textColor="#DCE7F3"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="5dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Interval T2 (ms)"
+                        android:textColor="#9DB3CA"
+                        android:textSize="11sp" />
+
+                    <EditText
+                        android:id="@+id/etIntervalMs"
+                        android:layout_width="match_parent"
+                        android:layout_height="46dp"
+                        android:layout_marginTop="5dp"
+                        android:background="@drawable/bg_field"
+                        android:inputType="number"
+                        android:paddingStart="9dp"
+                        android:paddingEnd="9dp"
+                        android:singleLine="true"
+                        android:text="115"
+                        android:textColor="#F3F7FC"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="5dp"
+                    android:layout_marginEnd="5dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Jeda T1→T2 (ms)"
+                        android:textColor="#9DB3CA"
+                        android:textSize="11sp" />
+
+                    <EditText
+                        android:id="@+id/etT1ToT2DelayMs"
+                        android:layout_width="match_parent"
+                        android:layout_height="46dp"
+                        android:layout_marginTop="5dp"
+                        android:background="@drawable/bg_field"
+                        android:inputType="number"
+                        android:paddingStart="9dp"
+                        android:paddingEnd="9dp"
+                        android:singleLine="true"
+                        android:text="0"
+                        android:textColor="#F3F7FC"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="5dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Koreksi T1 (ms)"
+                        android:textColor="#9DB3CA"
+                        android:textSize="11sp" />
+
+                    <EditText
+                        android:id="@+id/etCorrectionMs"
+                        android:layout_width="match_parent"
+                        android:layout_height="46dp"
+                        android:layout_marginTop="5dp"
+                        android:background="@drawable/bg_field"
+                        android:inputType="numberSigned"
+                        android:paddingStart="9dp"
+                        android:paddingEnd="9dp"
+                        android:singleLine="true"
+                        android:text="0"
+                        android:textColor="#F3F7FC"
+                        android:textSize="14sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/btnSaveSchedule"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="15dp"
+                android:background="@drawable/bg_btn_primary"
+                android:minHeight="48dp"
+                android:text="SIMPAN JADWAL &amp; KONFIGURASI"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnLaunchOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_btn_secondary"
+                android:minHeight="48dp"
+                android:text="LAUNCH  /  RELAUNCH FLOATING"
+                android:textAllCaps="false"
+                android:textColor="#EAF4FF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="Izinkan Overlay (Display over other apps)" />
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_surface_card"
+            android:orientation="vertical"
+            android:padding="16dp">
 
-        <Button
-            android:id="@+id/btnAccessibilitySettings"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Aktifkan Accessibility Service" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="03  /  DEVICE PERMISSIONS"
+                android:textColor="#55D6BE"
+                android:textSize="11sp"
+                android:letterSpacing="0.06"
+                android:textStyle="bold" />
 
-        <Button
-            android:id="@+id/btnBatterySettings"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Buka Pengaturan Baterai (HyperOS/Android 15)" />
+            <Button
+                android:id="@+id/btnOverlayPermission"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_btn_secondary"
+                android:minHeight="46dp"
+                android:text="Izin tampil di atas aplikasi lain"
+                android:textAllCaps="false"
+                android:textColor="#EAF4FF"
+                android:textSize="12sp" />
 
-        <TextView
-            android:id="@+id/tvReadinessStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="Status: NO-LOCK"
-            android:textColor="#94A3B8"
-            android:textSize="12sp" />
+            <Button
+                android:id="@+id/btnAccessibilitySettings"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:layout_marginTop="7dp"
+                android:background="@drawable/bg_btn_secondary"
+                android:minHeight="46dp"
+                android:text="Accessibility Service"
+                android:textAllCaps="false"
+                android:textColor="#EAF4FF"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnBatterySettings"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:layout_marginTop="7dp"
+                android:background="@drawable/bg_btn_secondary"
+                android:minHeight="46dp"
+                android:text="Pengaturan optimasi baterai"
+                android:textAllCaps="false"
+                android:textColor="#EAF4FF"
+                android:textSize="12sp" />
+        </LinearLayout>
 
         <Button
             android:id="@+id/btnCopyReport"
             android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_btn_secondary"
+            android:minHeight="46dp"
+            android:text="SALIN LAPORAN SESI  /  FLIGHT RECORDER"
+            android:textAllCaps="false"
+            android:textColor="#B9CADC"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:backgroundTint="#1E293B"
-            android:text="SALIN LAPORAN SESI (FLIGHT RECORDER)"
-            android:textColor="#E2E8F0" />
+            android:layout_marginTop="18dp"
+            android:gravity="center"
+            android:text="TIMESYNC  •  CREATED BY SKIPPER"
+            android:textColor="#637A94"
+            android:textSize="10sp"
+            android:letterSpacing="0.08" />
     </LinearLayout>
 </ScrollView>
