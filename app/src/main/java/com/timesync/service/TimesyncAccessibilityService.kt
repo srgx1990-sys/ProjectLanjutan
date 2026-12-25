@@ -302,12 +302,15 @@ class TimesyncAccessibilityService : AccessibilityService() {
                     )
                 },
                 onRunSinglePairTest = {
+                    val t1Exact = exactCenterPoint(marker1View, t1Norm)
+                    val t2Exact = exactCenterPoint(marker2View, t2Norm)
                     engine.startSinglePairTestNormalized(
                         t1Norm = t1Norm,
                         t2Norm = t2Norm,
-                        t1ToT2DelayMs = store.t1ToT2DelayMs,
                         tapDurationMs = 15L,
-                        autoDetectOsLimits = true
+                        autoDetectOsLimits = true,
+                        t1ExactPoint = t1Exact,
+                        t2ExactPoint = t2Exact
                     )
                 },
                 onActiveStateChanged = { active -> setMarkersVisibilityForExecution(active) },

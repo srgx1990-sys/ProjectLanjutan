@@ -22,6 +22,11 @@ class OrderChainEngine(
     private val handler: Handler = Handler(Looper.getMainLooper()),
     val eventLog: TimesyncEventLog = TimesyncEventLog()
 ) {
+    companion object {
+        private const val TEST_T1_T2_GAP_MS = 250L
+        private const val TEST_GESTURE_TIMEOUT_MS = 2000L
+    }
+
     private val t1InFlight = AtomicBoolean(false)
     private val t2InFlight = AtomicBoolean(false)
 
@@ -133,18 +138,25 @@ class OrderChainEngine(
     }
 
     /**
-     * Tombol Test: klik tepat 1x T1 lalu 1x T2 sesuai jeda t1ToT2DelayMs.
+     * Pre-war check: dispatch exactly one tap at T1, then one at T2.
+     * The short gap starts only after Android reports T1 gesture completion.
      */
     fun startSinglePairTestNormalized(
         t1Norm: NormalizedPoint,
         t2Norm: NormalizedPoint,
-        t1ToT2DelayMs: Long,
         tapDurationMs: Long = 15L,
-        autoDetectOsLimits: Boolean = true
+        autoDetectOsLimits: Boolean = true,
+        t1ExactPoint: PointF? = null,
+        t2ExactPoint: PointF? = null
     ) {
+        if (isAnyModeRunning()) {
+            eventLog.record("TEST_BLOCKED", "activeMode=$activeMode; existing session preserved")
+            return
+        }
+
         val viewport = DisplayMetricsResolver.resolve(service)
-        val t1Point = t1Norm.toScreenPointExact(viewport.widthPx, viewport.heightPx)
-        val t2Point = t2Norm.toScreenPointExact(viewport.widthPx, viewport.heightPx)
+        val t1Point = t1ExactPoint ?: t1Norm.toScreenPointExact(viewport.widthPx, viewport.heightPx)
+        val t2Point = t2ExactPoint ?: t2Norm.toScreenPointExact(viewport.widthPx, viewport.heightPx)
 
         val token = resetCountersForNewSession(SessionMode.DRY_RUN_TEST)
         activeMaxOrders = 1
@@ -152,8 +164,7 @@ class OrderChainEngine(
         this.autoDetectOsLimits = autoDetectOsLimits
         outcome = ChainOutcome.RUNNING
 
-        val delay = TimingBounds.clampDelayMs(t1ToT2DelayMs)
-        eventLog.record("TEST_START", "T1->T2 jeda=${delay}ms")
+        eventLog.record("TEST_START", "sequence=T1(1 tap)->T2(1 tap); gap=${TEST_T1_T2_GAP_MS}ms")
         listener?.invoke(snapshot(running = true))
 
         dispatchTap(
@@ -162,25 +173,26 @@ class OrderChainEngine(
             onAccepted = {
                 if (!isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@dispatchTap
                 t1Dispatched.set(1)
-                eventLog.record("TEST_T1", "dispatched; waiting for gesture completion")
+                eventLog.record("TEST_T1_DISPATCH", "acceptedByAccessibility=true")
                 listener?.invoke(snapshot(running = true))
             },
             onFinished = { completed ->
                 if (token != sessionToken || !isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@dispatchTap
                 if (!completed) {
                     t1Cancelled.incrementAndGet()
+                    eventLog.record("TEST_T1_RESULT", "result=FAIL reason=gesture_cancelled")
+                    eventLog.record("TEST_T2_RESULT", "result=SKIPPED reason=T1_failed")
+                    eventLog.record("TEST_RESULT", "result=FAIL T1=FAIL T2=SKIPPED")
                     handleOsLimitFeedback("TEST_T1", "onCancelled")
-                    eventLog.record("TEST_T1", "cancelled; T2 skipped")
                     stop()
                     return@dispatchTap
                 }
 
                 t1Completed.incrementAndGet()
-                eventLog.record("TEST_T1", "completed; delay=${delay}ms")
+                eventLog.record("TEST_T1_RESULT", "result=SUCCESS reason=gesture_completed")
                 listener?.invoke(snapshot(running = true))
 
-                // Delay dihitung setelah gesture T1 benar-benar selesai, bukan saat dispatch diterima.
-                postTracked(delay) {
+                postTracked(TEST_T1_T2_GAP_MS) {
                     if (!isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@postTracked
                     dispatchTap(
                         point = t2Point,
@@ -188,43 +200,69 @@ class OrderChainEngine(
                         onAccepted = {
                             if (!isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@dispatchTap
                             t2Dispatched.set(1)
-                            eventLog.record("TEST_T2", "dispatched")
+                            eventLog.record("TEST_T2_DISPATCH", "acceptedByAccessibility=true")
                             listener?.invoke(snapshot(running = true))
                         },
                         onFinished = { t2CompletedSuccessfully ->
                             if (token != sessionToken || !isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@dispatchTap
                             if (t2CompletedSuccessfully) {
                                 t2Completed.incrementAndGet()
-                                eventLog.record("TEST_T2", "completed; test passed")
+                                eventLog.record("TEST_T2_RESULT", "result=SUCCESS reason=gesture_completed")
+                                eventLog.record("TEST_RESULT", "result=PASS T1=SUCCESS T2=SUCCESS")
                                 outcome = ChainOutcome.COMPLETED_MAX
                                 activeMode = SessionMode.NONE
                                 running = false
                                 listener?.invoke(snapshot(running = false))
                             } else {
                                 t2Cancelled.incrementAndGet()
+                                eventLog.record("TEST_T2_RESULT", "result=FAIL reason=gesture_cancelled")
+                                eventLog.record("TEST_RESULT", "result=FAIL T1=SUCCESS T2=FAIL")
                                 handleOsLimitFeedback("TEST_T2", "onCancelled")
-                                eventLog.record("TEST_T2", "cancelled; test failed")
                                 stop()
                             }
                         },
                         onRejected = {
                             if (token != sessionToken || !isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@dispatchTap
                             t2Cancelled.incrementAndGet()
+                            eventLog.record("TEST_T2_RESULT", "result=FAIL reason=dispatch_rejected")
+                            eventLog.record("TEST_RESULT", "result=FAIL T1=SUCCESS T2=FAIL")
                             handleOsLimitFeedback("TEST_T2", "dispatchGesture ditolak OS")
-                            eventLog.record("TEST_T2", "rejected; test failed")
                             stop()
                         }
                     )
+                    postTracked(TEST_GESTURE_TIMEOUT_MS) {
+                        if (isTokenActive(token, SessionMode.DRY_RUN_TEST) &&
+                            t2Dispatched.get() > t2Completed.get() + t2Cancelled.get()
+                        ) {
+                            t2Cancelled.incrementAndGet()
+                            eventLog.record("TEST_T2_RESULT", "result=FAIL reason=callback_timeout")
+                            eventLog.record("TEST_RESULT", "result=FAIL T1=SUCCESS T2=FAIL")
+                            stop()
+                        }
+                    }
                 }
             },
             onRejected = {
                 if (token != sessionToken || !isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@dispatchTap
                 t1Cancelled.incrementAndGet()
+                eventLog.record("TEST_T1_RESULT", "result=FAIL reason=dispatch_rejected")
+                eventLog.record("TEST_T2_RESULT", "result=SKIPPED reason=T1_dispatch_rejected")
+                eventLog.record("TEST_RESULT", "result=FAIL T1=FAIL T2=SKIPPED")
                 handleOsLimitFeedback("TEST_T1", "dispatchGesture ditolak OS")
-                eventLog.record("TEST_T1", "rejected; T2 skipped")
                 stop()
             }
         )
+        postTracked(TEST_GESTURE_TIMEOUT_MS) {
+            if (isTokenActive(token, SessionMode.DRY_RUN_TEST) &&
+                t1Dispatched.get() > t1Completed.get() + t1Cancelled.get()
+            ) {
+                t1Cancelled.incrementAndGet()
+                eventLog.record("TEST_T1_RESULT", "result=FAIL reason=callback_timeout")
+                eventLog.record("TEST_T2_RESULT", "result=SKIPPED reason=T1_callback_timeout")
+                eventLog.record("TEST_RESULT", "result=FAIL T1=FAIL T2=SKIPPED")
+                stop()
+            }
+        }
     }
 
     /**
