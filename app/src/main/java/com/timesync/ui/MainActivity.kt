@@ -59,6 +59,7 @@ class MainActivity : AppCompatActivity() {
         etCorrectionMs.setText(store.correctionMs.toString())
         tvNtpTelemetry.text = store.lastProbeSummary
         updateSchedulePreview()
+        setupTimeShortcuts()
         setupQuickProfiles()
 
         findViewById<Button>(R.id.btnProbeNtp).setOnClickListener {
@@ -165,6 +166,22 @@ class MainActivity : AppCompatActivity() {
             val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("Timesync Report", report))
             Toast.makeText(this, "Laporan sesi disalin ke clipboard.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun setupTimeShortcuts() {
+        val shortcuts = listOf(
+            R.id.btnTime00 to "00:00:00.000",
+            R.id.btnTime12 to "12:00:00.000",
+            R.id.btnTime18 to "18:00:00.000",
+            R.id.btnTime20 to "20:00:00.000"
+        )
+        shortcuts.forEach { (buttonId, targetTime) ->
+            findViewById<Button>(buttonId).setOnClickListener {
+                etTargetTime.setText(targetTime)
+                etTargetTime.setSelection(etTargetTime.text.length)
+                updateSchedulePreview()
+            }
         }
     }
 
