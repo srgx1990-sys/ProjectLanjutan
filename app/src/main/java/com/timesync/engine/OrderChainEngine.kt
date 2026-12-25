@@ -162,9 +162,24 @@ class OrderChainEngine(
             onAccepted = {
                 if (!isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@dispatchTap
                 t1Dispatched.set(1)
-                eventLog.record("TEST_T1", "dispatched")
+                eventLog.record("TEST_T1", "dispatched; waiting for gesture completion")
+                listener?.invoke(snapshot(running = true))
+            },
+            onFinished = { completed ->
+                if (token != sessionToken || !isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@dispatchTap
+                if (!completed) {
+                    t1Cancelled.incrementAndGet()
+                    handleOsLimitFeedback("TEST_T1", "onCancelled")
+                    eventLog.record("TEST_T1", "cancelled; T2 skipped")
+                    stop()
+                    return@dispatchTap
+                }
+
+                t1Completed.incrementAndGet()
+                eventLog.record("TEST_T1", "completed; delay=${delay}ms")
                 listener?.invoke(snapshot(running = true))
 
+                // Delay dihitung setelah gesture T1 benar-benar selesai, bukan saat dispatch diterima.
                 postTracked(delay) {
                     if (!isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@postTracked
                     dispatchTap(
@@ -174,40 +189,39 @@ class OrderChainEngine(
                             if (!isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@dispatchTap
                             t2Dispatched.set(1)
                             eventLog.record("TEST_T2", "dispatched")
-                            outcome = ChainOutcome.COMPLETED_MAX
-                            activeMode = SessionMode.NONE
-                            running = false
-                            listener?.invoke(snapshot(running = false))
+                            listener?.invoke(snapshot(running = true))
                         },
-                        onFinished = { completed ->
-                            if (token != sessionToken) return@dispatchTap
-                            if (completed) t2Completed.incrementAndGet() else {
+                        onFinished = { t2CompletedSuccessfully ->
+                            if (token != sessionToken || !isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@dispatchTap
+                            if (t2CompletedSuccessfully) {
+                                t2Completed.incrementAndGet()
+                                eventLog.record("TEST_T2", "completed; test passed")
+                                outcome = ChainOutcome.COMPLETED_MAX
+                                activeMode = SessionMode.NONE
+                                running = false
+                                listener?.invoke(snapshot(running = false))
+                            } else {
                                 t2Cancelled.incrementAndGet()
                                 handleOsLimitFeedback("TEST_T2", "onCancelled")
+                                eventLog.record("TEST_T2", "cancelled; test failed")
+                                stop()
                             }
-                            listener?.invoke(snapshot(running = isTokenActive(token, SessionMode.DRY_RUN_TEST)))
                         },
                         onRejected = {
-                            if (token != sessionToken) return@dispatchTap
+                            if (token != sessionToken || !isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@dispatchTap
                             t2Cancelled.incrementAndGet()
                             handleOsLimitFeedback("TEST_T2", "dispatchGesture ditolak OS")
+                            eventLog.record("TEST_T2", "rejected; test failed")
                             stop()
                         }
                     )
                 }
             },
-            onFinished = { completed ->
-                if (token != sessionToken) return@dispatchTap
-                if (completed) t1Completed.incrementAndGet() else {
-                    t1Cancelled.incrementAndGet()
-                    handleOsLimitFeedback("TEST_T1", "onCancelled")
-                }
-                listener?.invoke(snapshot(running = isTokenActive(token, SessionMode.DRY_RUN_TEST)))
-            },
             onRejected = {
-                if (token != sessionToken) return@dispatchTap
+                if (token != sessionToken || !isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@dispatchTap
                 t1Cancelled.incrementAndGet()
                 handleOsLimitFeedback("TEST_T1", "dispatchGesture ditolak OS")
+                eventLog.record("TEST_T1", "rejected; T2 skipped")
                 stop()
             }
         )
