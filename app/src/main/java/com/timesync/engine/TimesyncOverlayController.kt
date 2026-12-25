@@ -98,6 +98,10 @@ class TimesyncOverlayController(
                 renderWarToggle(isActive = false)
                 onActiveStateChanged(false)
             } else {
+                if (engine.isAnyModeRunning()) {
+                    setBusyFeedback("Test/Spam sedang berjalan. Hentikan sesi aktif sebelum MULAI.")
+                    return@setOnClickListener
+                }
                 val lock = optimizer.currentLock()
                 if (lock == null) {
                     tvStatus.text = "NO-LOCK"
@@ -130,6 +134,10 @@ class TimesyncOverlayController(
                 renderSpamToggle(isActive = false)
                 onActiveStateChanged(false)
             } else {
+                if (engine.isAnyModeRunning() || armedTargetEpochMs != null) {
+                    setBusyFeedback("Sesi lain sedang berjalan. Hentikan sesi aktif sebelum Spam.")
+                    return@setOnClickListener
+                }
                 armedTargetEpochMs = null
                 val interval = getIntervalMs()
                 refreshIntervalBadge(interval)
@@ -141,7 +149,10 @@ class TimesyncOverlayController(
         }
 
         btnTest.setOnClickListener {
-            armedTargetEpochMs = null
+            if (armedTargetEpochMs != null || engine.isAnyModeRunning()) {
+                setBusyFeedback("Test hanya bisa dijalankan saat MULAI dan Spam tidak aktif.")
+                return@setOnClickListener
+            }
             renderSpamToggle(isActive = false)
             renderWarToggle(isActive = false)
             onActiveStateChanged(true)
@@ -261,6 +272,11 @@ class TimesyncOverlayController(
         }
 
         mainHandler.post(countdownRunnable)
+    }
+
+    private fun setBusyFeedback(message: String) {
+        tvFeedback.visibility = View.VISIBLE
+        tvFeedback.text = message
     }
 
     fun updateLockIdleLabel() {

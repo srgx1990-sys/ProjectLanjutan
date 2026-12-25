@@ -40,7 +40,7 @@ enum class ChainOutcome {
 
 object TimingBounds {
     const val MIN_DELAY_MS = 0L
-    const val MAX_DELAY_MS = 5000L
+    const val MAX_DELAY_MS = 7000L
     const val MIN_INTERVAL_MS = 10L
     const val MAX_INTERVAL_MS = 5000L
     const val MAX_ORDERS = 30

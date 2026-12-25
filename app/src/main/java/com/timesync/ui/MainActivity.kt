@@ -1,6 +1,11 @@
 package com.timesync.ui
 
 import android.content.ClipData
+import android.text.InputType
+import android.view.View
+import android.widget.ArrayAdapter
+import android.widget.Spinner
+import androidx.appcompat.app.AlertDialog
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
@@ -28,6 +33,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etT1ToT2DelayMs: EditText
     private lateinit var etCorrectionMs: EditText
     private lateinit var tvReadinessStatus: TextView
+    private lateinit var spQuickProfile: Spinner
+    private lateinit var btnDeleteProfile: Button
+    private var isBindingProfileSpinner = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,6 +50,8 @@ class MainActivity : AppCompatActivity() {
         etT1ToT2DelayMs = findViewById(R.id.etT1ToT2DelayMs)
         etCorrectionMs = findViewById(R.id.etCorrectionMs)
         tvReadinessStatus = findViewById(R.id.tvReadinessStatus)
+        spQuickProfile = findViewById(R.id.spQuickProfile)
+        btnDeleteProfile = findViewById(R.id.btnDeleteProfile)
 
         etTargetTime.setText(store.targetTimeStr)
         etIntervalMs.setText(store.intervalMs.toString())
@@ -49,6 +59,8 @@ class MainActivity : AppCompatActivity() {
         etCorrectionMs.setText(store.correctionMs.toString())
         tvNtpTelemetry.text = store.lastProbeSummary
         updateSchedulePreview()
+        setupTimeShortcuts()
+        setupQuickProfiles()
 
         findViewById<Button>(R.id.btnProbeNtp).setOnClickListener {
             val svc = TimesyncAccessibilityService.instance
@@ -64,14 +76,48 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        findViewById<Button>(R.id.btnSaveSchedule).setOnClickListener {
-            savePrefs()
-            updateSchedulePreview()
-            Toast.makeText(this, "Jadwal & jeda T1→T2 tersimpan", Toast.LENGTH_SHORT).show()
+        findViewById<Button>(R.id.btnAddProfile).setOnClickListener {
+            showCreateProfileDialog()
         }
 
+        btnDeleteProfile.setOnClickListener {
+            val name = spQuickProfile.selectedItem?.toString().orEmpty()
+            if (store.isProtectedProfile(name)) return@setOnClickListener
+            AlertDialog.Builder(this)
+                .setTitle("Hapus profil")
+                .setMessage("Hapus profil custom '$name'?")
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Hapus") { _, _ ->
+                    if (store.deleteCustomProfile(name)) {
+                        val fallback = store.getProfiles().first { it.name == "Shopee" }
+                        store.applyProfileToActiveConfig(fallback)
+                        refreshQuickProfileSpinner(fallback.name)
+                        loadProfileValues(fallback)
+                        Toast.makeText(this, "Profil dihapus.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                .show()
+        }
+
+        findViewById<Button>(R.id.btnSaveQuickProfile).setOnClickListener {
+            val name = spQuickProfile.selectedItem?.toString().orEmpty()
+            val profile = profileFromForm(name)
+            if (profile == null) {
+                Toast.makeText(this, "Periksa nilai interval, jeda, dan koreksi.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            runCatching { store.saveProfile(profile) }
+                .onSuccess {
+                    store.applyProfileToActiveConfig(profile)
+                    refreshQuickProfileSpinner(profile.name)
+                    Toast.makeText(this, "Profil diperbarui.", Toast.LENGTH_SHORT).show()
+                }
+                .onFailure { error ->
+                    Toast.makeText(this, error.message ?: "Gagal menyimpan profil.", Toast.LENGTH_SHORT).show()
+                }
+        }
         findViewById<Button>(R.id.btnLaunchOverlay).setOnClickListener {
-            savePrefs()
+            if (!savePrefs()) return@setOnClickListener
             updateSchedulePreview()
             val svc = TimesyncAccessibilityService.instance
             if (svc != null) {
@@ -117,11 +163,132 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun savePrefs() {
-        store.targetTimeStr = etTargetTime.text.toString()
-        store.intervalMs = etIntervalMs.text.toString().toLongOrNull() ?: store.intervalMs
-        store.t1ToT2DelayMs = etT1ToT2DelayMs.text.toString().toLongOrNull() ?: store.t1ToT2DelayMs
-        store.correctionMs = etCorrectionMs.text.toString().toLongOrNull() ?: store.correctionMs
+    private fun setupTimeShortcuts() {
+        val shortcuts = listOf(
+            R.id.btnTime00 to "00:00:00.000",
+            R.id.btnTime12 to "12:00:00.000",
+            R.id.btnTime18 to "18:00:00.000",
+            R.id.btnTime20 to "20:00:00.000"
+        )
+        shortcuts.forEach { (buttonId, targetTime) ->
+            findViewById<Button>(buttonId).setOnClickListener {
+                etTargetTime.setText(targetTime)
+                etTargetTime.setSelection(etTargetTime.text.length)
+                saveTargetTime()
+                updateSchedulePreview()
+            }
+        }
+    }
+
+    private fun setupQuickProfiles() {
+        store.getProfiles()
+        refreshQuickProfileSpinner(store.activeProfileName)
+        spQuickProfile.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (isBindingProfileSpinner) return
+                val name = parent?.getItemAtPosition(position)?.toString() ?: return
+                val profile = store.getProfiles().firstOrNull { it.name == name } ?: return
+                loadProfileValues(profile)
+                store.applyProfileToActiveConfig(profile)
+                updateDeleteButtonState(name)
+            }
+        }
+        val active = store.getProfiles().firstOrNull { it.name == store.activeProfileName }
+            ?: store.getProfiles().first { it.name == "Shopee" }
+        loadProfileValues(active)
+        store.applyProfileToActiveConfig(active)
+        updateDeleteButtonState(active.name)
+    }
+
+    private fun refreshQuickProfileSpinner(selectedName: String) {
+        val names = store.getProfiles().map { it.name }
+        isBindingProfileSpinner = true
+        spQuickProfile.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, names).also {
+            it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        val index = names.indexOfFirst { it.equals(selectedName, ignoreCase = true) }.coerceAtLeast(0)
+        spQuickProfile.setSelection(index, false)
+        updateDeleteButtonState(names.getOrElse(index) { "Shopee" })
+        spQuickProfile.post { isBindingProfileSpinner = false }
+    }
+
+    private fun updateDeleteButtonState(profileName: String) {
+        btnDeleteProfile.isEnabled = !store.isProtectedProfile(profileName)
+        btnDeleteProfile.alpha = if (btnDeleteProfile.isEnabled) 1f else 0.45f
+    }
+
+    private fun loadProfileValues(profile: com.timesync.engine.WarProfile) {
+        etIntervalMs.setText(profile.intervalMs.toString())
+        etT1ToT2DelayMs.setText(profile.t1ToT2DelayMs.toString())
+        etCorrectionMs.setText(profile.correctionMs.toString())
+    }
+
+    private fun profileFromForm(name: String): com.timesync.engine.WarProfile? {
+        val interval = etIntervalMs.text.toString().toLongOrNull() ?: return null
+        val delay = etT1ToT2DelayMs.text.toString().toLongOrNull() ?: return null
+        val correction = etCorrectionMs.text.toString().toLongOrNull() ?: return null
+        if (interval !in 10L..5000L || delay !in 0L..7000L || correction !in 0L..7000L) return null
+        return com.timesync.engine.WarProfile(name, interval, delay, correction)
+    }
+
+    private fun showCreateProfileDialog() {
+        val input = EditText(this).apply {
+            hint = "Nama profil"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Profil custom baru")
+            .setMessage("Simpan tiga parameter yang sedang tampil.")
+            .setView(input)
+            .setNegativeButton("Batal", null)
+            .setPositiveButton("Simpan") { _, _ ->
+                val profile = profileFromForm(input.text.toString().trim())
+                if (profile == null) {
+                    Toast.makeText(this, "Nama dan nilai parameter harus valid.", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                if (!store.createOrUpdateCustomProfile(profile)) {
+                    Toast.makeText(this, "Nama kosong atau nama profil bawaan tidak dapat digunakan.", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                store.applyProfileToActiveConfig(profile)
+                refreshQuickProfileSpinner(profile.name)
+                Toast.makeText(this, "Profil custom dibuat.", Toast.LENGTH_SHORT).show()
+            }
+            .show()
+    }
+    private fun saveTargetTime(): Boolean {
+        val targetTime = etTargetTime.text.toString().trim()
+        val validTime = runCatching { com.timesync.engine.ScheduleTimeParser.parse(targetTime) }.isSuccess
+        if (!validTime) {
+            Toast.makeText(this, "Format Target Waktu tidak valid. Gunakan HH:mm:ss.SSS.", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        store.targetTimeStr = targetTime
+        return true
+    }
+
+    private fun savePrefs(): Boolean {
+        if (!saveTargetTime()) return false
+
+        val correction = etCorrectionMs.text.toString().toLongOrNull()
+        val delay = etT1ToT2DelayMs.text.toString().toLongOrNull()
+        val interval = etIntervalMs.text.toString().toLongOrNull()
+        if (correction == null || correction !in 0L..7000L ||
+            delay == null || delay !in 0L..7000L ||
+            interval == null || interval !in 10L..5000L
+        ) {
+            Toast.makeText(this, "Periksa nilai Koreksi, Jeda, dan Interval T2.", Toast.LENGTH_SHORT).show()
+            return false
+        }
+
+        store.correctionMs = correction
+        store.t1ToT2DelayMs = delay
+        store.intervalMs = interval
+        return true
     }
 
     private fun updateSchedulePreview() {
