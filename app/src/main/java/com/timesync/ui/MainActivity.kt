@@ -76,12 +76,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        findViewById<Button>(R.id.btnSaveSchedule).setOnClickListener {
-            savePrefs()
-            updateSchedulePreview()
-            Toast.makeText(this, "Jadwal & jeda T1→T2 tersimpan", Toast.LENGTH_SHORT).show()
-        }
-
         findViewById<Button>(R.id.btnAddProfile).setOnClickListener {
             showCreateProfileDialog()
         }
@@ -123,7 +117,7 @@ class MainActivity : AppCompatActivity() {
                 }
         }
         findViewById<Button>(R.id.btnLaunchOverlay).setOnClickListener {
-            savePrefs()
+            if (!savePrefs()) return@setOnClickListener
             updateSchedulePreview()
             val svc = TimesyncAccessibilityService.instance
             if (svc != null) {
@@ -180,6 +174,7 @@ class MainActivity : AppCompatActivity() {
             findViewById<Button>(buttonId).setOnClickListener {
                 etTargetTime.setText(targetTime)
                 etTargetTime.setSelection(etTargetTime.text.length)
+                saveTargetTime()
                 updateSchedulePreview()
             }
         }
@@ -265,11 +260,35 @@ class MainActivity : AppCompatActivity() {
             }
             .show()
     }
-    private fun savePrefs() {
-        store.targetTimeStr = etTargetTime.text.toString()
-        store.intervalMs = etIntervalMs.text.toString().toLongOrNull() ?: store.intervalMs
-        store.t1ToT2DelayMs = etT1ToT2DelayMs.text.toString().toLongOrNull() ?: store.t1ToT2DelayMs
-        store.correctionMs = etCorrectionMs.text.toString().toLongOrNull() ?: store.correctionMs
+    private fun saveTargetTime(): Boolean {
+        val targetTime = etTargetTime.text.toString().trim()
+        val validTime = runCatching { com.timesync.engine.ScheduleTimeParser.parse(targetTime) }.isSuccess
+        if (!validTime) {
+            Toast.makeText(this, "Format Target Waktu tidak valid. Gunakan HH:mm:ss.SSS.", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        store.targetTimeStr = targetTime
+        return true
+    }
+
+    private fun savePrefs(): Boolean {
+        if (!saveTargetTime()) return false
+
+        val correction = etCorrectionMs.text.toString().toLongOrNull()
+        val delay = etT1ToT2DelayMs.text.toString().toLongOrNull()
+        val interval = etIntervalMs.text.toString().toLongOrNull()
+        if (correction == null || correction !in 0L..7000L ||
+            delay == null || delay !in 0L..7000L ||
+            interval == null || interval !in 10L..5000L
+        ) {
+            Toast.makeText(this, "Periksa nilai Koreksi, Jeda, dan Interval T2.", Toast.LENGTH_SHORT).show()
+            return false
+        }
+
+        store.correctionMs = correction
+        store.t1ToT2DelayMs = delay
+        store.intervalMs = interval
+        return true
     }
 
     private fun updateSchedulePreview() {

@@ -158,31 +158,30 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:orientation="horizontal">
-
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Interval T2 (ms)"
+                    android:text="Koreksi T1 (ms)"
                     android:textColor="#E2E8F0"
                     android:textSize="12sp" />
 
                 <EditText
-                    android:id="@+id/etIntervalMs"
+                    android:id="@+id/etCorrectionMs"
                     android:layout_width="match_parent"
                     android:layout_height="46dp"
                     android:layout_marginTop="4dp"
                     android:background="#1E293B"
-                    android:inputType="number"
+                    android:inputType="numberSigned"
                     android:paddingStart="10dp"
                     android:paddingEnd="10dp"
-                    android:text="115"
+                    android:text="0"
                     android:textColor="#F8FAFC" />
             </LinearLayout>
 
@@ -217,27 +216,27 @@
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Koreksi T1 (ms)"
+                    android:text="Interval T2 (ms)"
                     android:textColor="#E2E8F0"
                     android:textSize="12sp" />
 
                 <EditText
-                    android:id="@+id/etCorrectionMs"
+                    android:id="@+id/etIntervalMs"
                     android:layout_width="match_parent"
                     android:layout_height="46dp"
                     android:layout_marginTop="4dp"
                     android:background="#1E293B"
-                    android:inputType="numberSigned"
+                    android:inputType="number"
                     android:paddingStart="10dp"
                     android:paddingEnd="10dp"
-                    android:text="0"
+                    android:text="115"
                     android:textColor="#F8FAFC" />
             </LinearLayout>
         </LinearLayout>
@@ -302,13 +301,6 @@
                 android:textColor="#FFFFFF"
                 android:backgroundTint="#0284C7" />
         </LinearLayout>
-        <Button
-            android:id="@+id/btnSaveSchedule"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="Simpan Jadwal &amp; Konfigurasi War" />
-
         <Button
             android:id="@+id/btnLaunchOverlay"
             android:layout_width="match_parent"
