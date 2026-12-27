@@ -3,6 +3,7 @@ package com.timesync.engine
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
@@ -33,7 +34,7 @@ class TimesyncOverlayController(
     private val btnToggle: Button = root.findViewById(R_id("btnToggleStartStop"))
     private val btnToggleSpam: Button = root.findViewById(R_id("btnToggleSpam"))
     private val tvIntervalBadge: TextView = root.findViewById(R_id("tvIntervalBadge"))
-    private val btnMinimize: TextView = root.findViewById(R_id("btnMinimize"))
+    private val btnMinimize: ImageButton = root.findViewById(R_id("btnMinimize"))
     private val btnClose: ImageButton = root.findViewById(R_id("btnClose"))
     private val tvFeedback: TextView = root.findViewById(R_id("tvFeedback"))
 
@@ -81,7 +82,7 @@ class TimesyncOverlayController(
         ChainPhase.T1_DISP -> "T1_DISP"
         ChainPhase.JEDA -> "JEDA"
         ChainPhase.T2_BURST -> if (telemetry.mode == SessionMode.SCHEDULED_WAR) {
-            "T2_BURST #${telemetry.t2Dispatched}"
+            "Order #${(telemetry.t2Slot + 1).coerceIn(1, TimingBounds.MAX_ORDERS)}"
         } else "SPAM #${telemetry.t2Dispatched}"
         ChainPhase.TEMBUS -> "TEMBUS!"
         ChainPhase.STOP -> "STOP"
@@ -202,7 +203,10 @@ class TimesyncOverlayController(
             }
         }
 
-        btnMinimize.setOnClickListener { setMinimized(true) }
+        btnMinimize.setOnClickListener {
+            btnMinimize.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            setMinimized(true)
+        }
 
         var miniDownX = 0f
         var miniDownY = 0f
@@ -239,6 +243,7 @@ class TimesyncOverlayController(
         }
 
         btnClose.setOnClickListener {
+            btnClose.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             armedTargetEpochMs = null
             engine.stop()
             onActiveStateChanged(false)

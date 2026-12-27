@@ -128,7 +128,7 @@ class OrderChainEngine(
     private fun completeTembus(reason: String, slot: Int) {
         if (outcome == ChainOutcome.TEMBUS) return
         // Flight Recorder must capture the detection before the terminal state is published.
-        eventLog.record("T2_TEMBUS", "slot=$slot reason=$reason")
+        eventLog.record("T2_TEMBUS", "slot=$slot order=${(slot + 1).coerceIn(1, TimingBounds.MAX_ORDERS)} reason=$reason")
         sessionToken++
         tembusGeneration++
         tembusCandidatePending = false
@@ -502,7 +502,7 @@ class OrderChainEngine(
             outcome == ChainOutcome.STOPPED -> "STOPPED"
             outcome == ChainOutcome.IDLE -> "SIAP"
             activeMode == SessionMode.CONTINUOUS_SPAM -> "SPAM #$t2Count"
-            activeMode == SessionMode.SCHEDULED_WAR -> if (t2Count == 0) "WAIT T1" else "ORDER #$t2Count"
+            activeMode == SessionMode.SCHEDULED_WAR -> if (t2Count == 0) "WAIT T1" else "Order #${(currentT2Slot + 1).coerceIn(1, TimingBounds.MAX_ORDERS)}"
             else -> "SIAP"
         }
         return SequenceTelemetry(

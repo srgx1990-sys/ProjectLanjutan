@@ -73,26 +73,37 @@
             android:textSize="11sp"
             android:textStyle="bold" />
 
-        <TextView
+        <!-- Divider separates action controls from window controls. -->
+        <View
+            android:layout_width="1dp"
+            android:layout_height="22dp"
+            android:layout_marginStart="2dp"
+            android:layout_marginEnd="5dp"
+            android:background="#3347556A" />
+
+        <ImageButton
             android:id="@+id/btnMinimize"
-            android:layout_width="28dp"
-            android:layout_height="34dp"
+            android:layout_width="30dp"
+            android:layout_height="32dp"
             android:layout_marginEnd="4dp"
-            android:background="@drawable/bg_btn_interval"
-            android:gravity="center"
-            android:text="—"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            android:background="@drawable/bg_window_control"
+            android:contentDescription="Minimalkan"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_window_minimize"
+            android:tint="#F8FAFC" />
 
         <ImageButton
             android:id="@+id/btnClose"
-            android:layout_width="28dp"
-            android:layout_height="34dp"
-            android:background="@drawable/bg_btn_close"
+            android:layout_width="30dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="2dp"
+            android:background="@drawable/bg_window_control"
             android:contentDescription="Tutup"
-            android:src="@android:drawable/ic_menu_close_clear_cancel"
-            android:tint="#FFFFFF" />
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_window_close"
+            android:tint="@color/window_close_tint" />
     </LinearLayout>
 
     <!-- Minimized Pill -->
