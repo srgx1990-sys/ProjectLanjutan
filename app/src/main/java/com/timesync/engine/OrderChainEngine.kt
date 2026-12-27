@@ -127,6 +127,8 @@ class OrderChainEngine(
 
     private fun completeTembus(reason: String, slot: Int) {
         if (outcome == ChainOutcome.TEMBUS) return
+        // Flight Recorder must capture the detection before the terminal state is published.
+        eventLog.record("T2_TEMBUS", "slot=$slot reason=$reason")
         sessionToken++
         tembusGeneration++
         tembusCandidatePending = false
@@ -136,7 +138,6 @@ class OrderChainEngine(
         t2BurstActive = false
         activeMode = SessionMode.NONE
         running = false
-        eventLog.record("T2_TEMBUS", "slot=$slot reason=$reason")
         listener?.invoke(snapshot(running = false))
     }
 
@@ -334,7 +335,14 @@ class OrderChainEngine(
         val burstIntervalMs = activeIntervalMs
 
         fun finishBurst() {
+            // A TEMBUS result is latched until an explicit user STOP/LAUNCH/RELAUNCH.
+            if (outcome == ChainOutcome.TEMBUS || phase == ChainPhase.TEMBUS) return
             if (!isTokenActive(token, SessionMode.SCHEDULED_WAR)) return
+            // Let the candidate grace-period revalidation finish before publishing DONE.
+            if (tembusCandidatePending) {
+                postTracked(50L) { finishBurst() }
+                return
+            }
             outcome = ChainOutcome.COMPLETED_MAX
             phase = ChainPhase.DONE
             t2BurstActive = false
