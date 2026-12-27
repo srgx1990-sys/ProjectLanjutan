@@ -14,6 +14,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
@@ -38,7 +39,9 @@ class TimesyncAccessibilityService : AccessibilityService() {
         private const val SHOPEE_PACKAGE = "com.shopee.id"
         private const val SHOPEE_LITE_PACKAGE = "com.shopee.lite"
         private const val TOKOPEDIA_TEMBUS_GRACE_MS = 250L
-        private const val SHOPEE_TEMBUS_GRACE_MS = 650L
+        private const val SHOPEE_TEMBUS_GRACE_MS = 250L
+        private const val SHOPEE_MAX_NODE_COUNT = 500
+        private const val SHOPEE_MAX_NODE_DEPTH = 24
 
         @Volatile
         var instance: TimesyncAccessibilityService? = null
@@ -465,30 +468,73 @@ class TimesyncAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        val ev = event ?: return
-        if (!::engine.isInitialized || !engine.isT2BurstDetectionActive()) return
-        val packageName = ev.packageName?.toString() ?: return
+        if (event == null || !::engine.isInitialized || !engine.isT2BurstDetectionActive()) return
 
-        val textParts = ArrayList<String>(ev.text.size + 2)
-        ev.text.forEach { value -> if (!value.isNullOrBlank()) textParts.add(value.toString()) }
-        ev.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let(textParts::add)
-        val combined = textParts.joinToString(" ").lowercase(Locale.ROOT)
+        // Event text alone is insufficient on Shopee legacy screens: many Compose/custom
+        // containers expose the message only through descendants of the active window.
+        val root = try { rootInActiveWindow } catch (_: Exception) { null } ?: return
+        try {
+            val eventPackage = event.packageName?.toString()
+            val rootPackage = root.packageName?.toString()
+            val targetPackage = when {
+                isShopeePackage(rootPackage) -> rootPackage
+                isShopeePackage(eventPackage) -> eventPackage
+                else -> return
+            }
 
-        when (packageName) {
-            TOKOPEDIA_PACKAGE -> {
-                if (combined.contains("bayar sebelum") || combined.contains("total tagihan")) {
-                    engine.reportTembusCandidate("tokopedia_checkout", TOKOPEDIA_TEMBUS_GRACE_MS)
-                }
+            val textParts = ArrayList<String>(event.text.size + 16)
+            event.text.forEach { value ->
+                if (!value.isNullOrBlank()) textParts.add(value.toString())
             }
-            SHOPEE_PACKAGE, SHOPEE_LITE_PACKAGE -> {
-                val legacyText = combined.contains("terjadi kesalahan") || combined.contains("muat ulang")
-                val className = ev.className?.toString()?.lowercase(Locale.ROOT).orEmpty()
-                val splashIndication = className.contains("splash") || combined.contains("splash screen")
-                if (legacyText || splashIndication) {
-                    engine.reportTembusCandidate("shopee_legacy_transition", SHOPEE_TEMBUS_GRACE_MS)
-                }
+            event.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let(textParts::add)
+            collectAccessibilityText(root, textParts, intArrayOf(0), 0)
+
+            val combined = textParts.joinToString(" ").lowercase(Locale.ROOT)
+            val legacyError = combined.contains("terjadi kesalahan")
+            val reloadAction = combined.contains("muat ulang")
+            if (legacyError || reloadAction) {
+                engine.reportTembusCandidate(
+                    reason = "shopee_legacy_transition",
+                    graceMs = SHOPEE_TEMBUS_GRACE_MS
+                )
             }
-            else -> Unit
+        } catch (e: Exception) {
+            Log.w("TimesyncService", "Shopee accessibility traversal failed", e)
+        } finally {
+            try { root.recycle() } catch (_: Exception) { }
+        }
+    }
+
+    private fun isShopeePackage(packageName: String?): Boolean {
+        val value = packageName?.lowercase(Locale.ROOT) ?: return false
+        // Includes current ID/Lite packages and older regional/application package variants.
+        return value == SHOPEE_PACKAGE ||
+            value == SHOPEE_LITE_PACKAGE ||
+            value == "com.shopee.app" ||
+            value.startsWith("com.shopee.")
+    }
+
+    private fun collectAccessibilityText(
+        node: AccessibilityNodeInfo,
+        output: MutableList<String>,
+        visited: IntArray,
+        depth: Int
+    ) {
+        if (depth > SHOPEE_MAX_NODE_DEPTH || visited[0] >= SHOPEE_MAX_NODE_COUNT) return
+        visited[0]++
+
+        node.text?.toString()?.takeIf { it.isNotBlank() }?.let(output::add)
+        node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let(output::add)
+
+        val childCount = try { node.childCount } catch (_: Exception) { 0 }
+        for (index in 0 until childCount) {
+            if (visited[0] >= SHOPEE_MAX_NODE_COUNT) break
+            val child = try { node.getChild(index) } catch (_: Exception) { null } ?: continue
+            try {
+                collectAccessibilityText(child, output, visited, depth + 1)
+            } finally {
+                try { child.recycle() } catch (_: Exception) { }
+            }
         }
     }
 

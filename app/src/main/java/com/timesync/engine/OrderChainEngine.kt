@@ -83,17 +83,22 @@ class OrderChainEngine(
         handler.postDelayed(r, delayMs.coerceAtLeast(0L))
     }
 
-    fun stop() {
-        if (!running && activeMode == SessionMode.NONE && outcome == ChainOutcome.STOPPED) return
+    /** Shared cancellation path for manual STOP and automatic terminal outcomes. */
+    private fun cancelExecutionQueue() {
         sessionToken++
         tembusGeneration++
         tembusCandidatePending = false
         t2BurstActive = false
         clearPendingRunnables()
         running = false
+        activeMode = SessionMode.NONE
+    }
+
+    fun stop() {
+        if (!running && activeMode == SessionMode.NONE && outcome == ChainOutcome.STOPPED) return
+        cancelExecutionQueue()
         outcome = ChainOutcome.STOPPED
         phase = ChainPhase.STOP
-        activeMode = SessionMode.NONE
         eventLog.record("STOP", "manual/finish; pending queue cancelled")
         listener?.invoke(snapshot(running = false))
     }
@@ -129,15 +134,9 @@ class OrderChainEngine(
         if (outcome == ChainOutcome.TEMBUS) return
         // Flight Recorder must capture the detection before the terminal state is published.
         eventLog.record("T2_TEMBUS", "slot=$slot order=${(slot + 1).coerceIn(1, TimingBounds.MAX_ORDERS)} reason=$reason")
-        sessionToken++
-        tembusGeneration++
-        tembusCandidatePending = false
-        clearPendingRunnables()
+        cancelExecutionQueue()
         outcome = ChainOutcome.TEMBUS
         phase = ChainPhase.TEMBUS
-        t2BurstActive = false
-        activeMode = SessionMode.NONE
-        running = false
         listener?.invoke(snapshot(running = false))
     }
 
