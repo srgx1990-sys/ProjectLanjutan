@@ -44,15 +44,7 @@ class TimesyncOverlayController(
         override fun run() {
             val tel = latestTelemetry
             if (tel?.phase == ChainPhase.ARMED) {
-                val target = armedTargetEpochMs
-                val lock = optimizer.currentLock()
-                if (target != null && lock != null) {
-                    val remainingMs = target - lock.syncedEpochNow(SystemClock.elapsedRealtime())
-                    val countdown = if (remainingMs > 0L) {
-                        String.format(Locale.US, "-%ds.%03d", remainingMs / 1000L, remainingMs % 1000L)
-                    } else "ARMED"
-                    setStatusText("ARMED • $countdown")
-                }
+                setStatusText(formatStatusLabel(tel))
             } else if (tel == null && engine.currentMode() == SessionMode.NONE && armedTargetEpochMs == null) {
                 val lock = optimizer.currentLock()
                 setStatusText(if (lock == null) "NO-LOCK" else "±${lock.rttMs}ms")
@@ -75,47 +67,57 @@ class TimesyncOverlayController(
         tvMiniStatus.text = "Skipper • $label"
     }
 
+    /** One formatter is the source of truth for both full and minimized capsules. */
+    private fun formatStatusLabel(telemetry: SequenceTelemetry): String = when (telemetry.phase) {
+        ChainPhase.ARMED -> {
+            val target = armedTargetEpochMs
+            val lock = optimizer.currentLock()
+            if (target != null && lock != null) {
+                val remainingMs = target - lock.syncedEpochNow(SystemClock.elapsedRealtime())
+                if (remainingMs > 0L) String.format(Locale.US, "ARMED • -%ds.%03d", remainingMs / 1000L, remainingMs % 1000L)
+                else "ARMED"
+            } else "ARMED"
+        }
+        ChainPhase.T1_DISP -> "T1_DISP"
+        ChainPhase.JEDA -> "JEDA"
+        ChainPhase.T2_BURST -> if (telemetry.mode == SessionMode.SCHEDULED_WAR) {
+            "T2_BURST #${telemetry.t2Dispatched}"
+        } else "SPAM #${telemetry.t2Dispatched}"
+        ChainPhase.TEMBUS -> "TEMBUS!"
+        ChainPhase.STOP -> "STOP"
+        ChainPhase.DONE -> "DONE"
+        ChainPhase.IDLE -> telemetry.statusLabel
+    }
+
     private fun renderTelemetry(telemetry: SequenceTelemetry) {
+        setStatusText(formatStatusLabel(telemetry))
         when (telemetry.phase) {
             ChainPhase.ARMED -> {
-                setStatusText("ARMED")
                 renderWarToggle(true); renderSpamToggle(false)
                 onActiveStateChanged(true)
             }
             ChainPhase.T1_DISP, ChainPhase.JEDA -> {
-                setStatusText(if (telemetry.phase == ChainPhase.T1_DISP) "T1_DISP" else "JEDA")
                 renderWarToggle(telemetry.mode == SessionMode.SCHEDULED_WAR)
                 renderSpamToggle(false)
                 onActiveStateChanged(telemetry.isRunning)
             }
             ChainPhase.T2_BURST -> {
                 val isScheduledWar = telemetry.mode == SessionMode.SCHEDULED_WAR
-                val label = if (isScheduledWar) "T2_BURST #${telemetry.t2Dispatched}" else "SPAM #${telemetry.t2Dispatched}"
-                setStatusText(label)
                 renderWarToggle(isScheduledWar)
                 renderSpamToggle(telemetry.mode == SessionMode.CONTINUOUS_SPAM)
                 onActiveStateChanged(telemetry.isRunning)
             }
             ChainPhase.TEMBUS -> {
                 armedTargetEpochMs = null
-                setStatusText("TEMBUS!")
                 renderWarToggle(true); renderSpamToggle(false)
                 onActiveStateChanged(false)
             }
-            ChainPhase.STOP -> {
+            ChainPhase.STOP, ChainPhase.DONE -> {
                 armedTargetEpochMs = null
-                setStatusText("STOP")
-                renderWarToggle(false); renderSpamToggle(false)
-                onActiveStateChanged(false)
-            }
-            ChainPhase.DONE -> {
-                armedTargetEpochMs = null
-                setStatusText("DONE")
                 renderWarToggle(false); renderSpamToggle(false)
                 onActiveStateChanged(false)
             }
             ChainPhase.IDLE -> {
-                setStatusText(telemetry.statusLabel)
                 renderWarToggle(false)
                 renderSpamToggle(telemetry.mode == SessionMode.CONTINUOUS_SPAM)
                 onActiveStateChanged(telemetry.isRunning)
@@ -290,9 +292,9 @@ class TimesyncOverlayController(
     fun updateLockIdleLabel() {
         val lock = optimizer.currentLock()
         val label = if (lock != null) "±${lock.rttMs}ms" else "NO-LOCK"
-        if (engine.currentMode() == SessionMode.NONE && armedTargetEpochMs == null) {
-            tvStatus.text = label
-            tvMiniStatus.text = "Skipper • $label"
+        if (engine.currentMode() == SessionMode.NONE && armedTargetEpochMs == null &&
+            latestTelemetry?.phase != ChainPhase.TEMBUS) {
+            setStatusText(label)
         }
     }
 
@@ -313,7 +315,9 @@ class TimesyncOverlayController(
         if (minimize) {
             barCapsule.visibility = View.GONE
             barMinimized.visibility = View.VISIBLE
-            tvMiniStatus.text = "Skipper • ${tvStatus.text}"
+            val telemetry = latestTelemetry
+            if (telemetry != null) setStatusText(formatStatusLabel(telemetry))
+            else setStatusText(tvStatus.text.toString())
         } else {
             barMinimized.visibility = View.GONE
             barCapsule.visibility = View.VISIBLE
