@@ -39,6 +39,11 @@ class OrderChainEngine(
     @Volatile private var running: Boolean = false
     @Volatile private var activeMode: SessionMode = SessionMode.NONE
     @Volatile private var outcome: ChainOutcome = ChainOutcome.IDLE
+    @Volatile private var phase: ChainPhase = ChainPhase.IDLE
+    @Volatile private var currentT2Slot: Int = -1
+    @Volatile private var t2BurstActive: Boolean = false
+    @Volatile private var tembusCandidatePending: Boolean = false
+    @Volatile private var tembusGeneration: Long = 0L
     @Volatile private var activeMaxOrders: Int = TimingBounds.MAX_ORDERS
     @Volatile private var activeIntervalMs: Long = 115L
     @Volatile private var activeTapDurationMs: Long = 15L
@@ -79,25 +84,59 @@ class OrderChainEngine(
     }
 
     fun stop() {
+        if (!running && activeMode == SessionMode.NONE && outcome == ChainOutcome.STOPPED) return
         sessionToken++
+        tembusGeneration++
+        tembusCandidatePending = false
+        t2BurstActive = false
         clearPendingRunnables()
         running = false
-        if (outcome != ChainOutcome.TEMBUS) {
-            outcome = ChainOutcome.STOPPED
-        }
+        outcome = ChainOutcome.STOPPED
+        phase = ChainPhase.STOP
         activeMode = SessionMode.NONE
         eventLog.record("STOP", "manual/finish; pending queue cancelled")
         listener?.invoke(snapshot(running = false))
     }
 
+    /** Explicit/manual success hook; automatic detection is gated by the active T2 burst. */
     fun markCheckoutSuccess() {
         if (outcome == ChainOutcome.TEMBUS) return
+        if (!isT2BurstDetectionActive()) return
+        completeTembus("manual_checkout_success", currentT2Slot)
+    }
+
+    fun isT2BurstDetectionActive(): Boolean =
+        running && activeMode == SessionMode.SCHEDULED_WAR && t1Dispatched.get() > 0 &&
+            t2BurstActive && currentT2Slot in 0 until TimingBounds.MAX_ORDERS && outcome != ChainOutcome.TEMBUS
+
+    fun reportTembusCandidate(reason: String, graceMs: Long) {
+        if (!isT2BurstDetectionActive() || tembusCandidatePending) return
+        tembusCandidatePending = true
+        val token = sessionToken
+        val generation = ++tembusGeneration
+        val slotAtDetection = currentT2Slot
+        eventLog.record("T2_TEMBUS_CANDIDATE", "slot=$slotAtDetection reason=$reason grace=${graceMs.coerceAtLeast(0L)}ms")
+        postTracked(graceMs.coerceAtLeast(0L)) {
+            if (generation != tembusGeneration || token != sessionToken || !isT2BurstDetectionActive()) {
+                tembusCandidatePending = false
+                return@postTracked
+            }
+            completeTembus(reason, slotAtDetection)
+        }
+    }
+
+    private fun completeTembus(reason: String, slot: Int) {
+        if (outcome == ChainOutcome.TEMBUS) return
         sessionToken++
+        tembusGeneration++
+        tembusCandidatePending = false
         clearPendingRunnables()
         outcome = ChainOutcome.TEMBUS
+        phase = ChainPhase.TEMBUS
+        t2BurstActive = false
         activeMode = SessionMode.NONE
         running = false
-        eventLog.record("TEMBUS", "checkout success; pending queue cancelled")
+        eventLog.record("T2_TEMBUS", "slot=$slot reason=$reason")
         listener?.invoke(snapshot(running = false))
     }
 
@@ -109,6 +148,11 @@ class OrderChainEngine(
         droppedTicks.set(0)
         consecutiveOsRejects = 0
         lastErrorFeedback = null
+        currentT2Slot = -1
+        t2BurstActive = false
+        tembusCandidatePending = false
+        tembusGeneration++
+        phase = if (mode == SessionMode.SCHEDULED_WAR) ChainPhase.ARMED else ChainPhase.T2_BURST
         activeMode = mode
         running = true
         return token
@@ -232,6 +276,14 @@ class OrderChainEngine(
                 onAccepted = { t1DispatchedElapsed ->
                     if (!isTokenActive(token, SessionMode.SCHEDULED_WAR)) return@dispatchTap
                     t1Dispatched.set(1)
+                    phase = ChainPhase.T1_DISP
+                    listener?.invoke(snapshot(running = true))
+                    postTracked(100L) {
+                        if (isTokenActive(token, SessionMode.SCHEDULED_WAR) && phase == ChainPhase.T1_DISP) {
+                            phase = ChainPhase.JEDA
+                            listener?.invoke(snapshot(running = true))
+                        }
+                    }
                     val actualEpoch = clock.syncedEpochNow(t1DispatchedElapsed)
                     val deltaMs = actualEpoch - targetEpochMs
                     eventLog.record("T1_OK", "dispatched delta=${deltaMs}ms")
@@ -284,6 +336,8 @@ class OrderChainEngine(
         fun finishBurst() {
             if (!isTokenActive(token, SessionMode.SCHEDULED_WAR)) return
             outcome = ChainOutcome.COMPLETED_MAX
+            phase = ChainPhase.DONE
+            t2BurstActive = false
             activeMode = SessionMode.NONE
             running = false
             eventLog.record("T2_BURST_DONE", "slots=$slotLimit dispatched=${t2Dispatched.get()}")
@@ -298,6 +352,10 @@ class OrderChainEngine(
             }
 
             val currentSlot = slot
+            currentT2Slot = currentSlot
+            t2BurstActive = t1Dispatched.get() > 0 && currentSlot < TimingBounds.MAX_ORDERS
+            if (t2BurstActive) phase = ChainPhase.T2_BURST
+            listener?.invoke(snapshot(running = true))
             val expected = startElapsed + (currentSlot.toLong() * burstIntervalMs)
             val slip = SystemClock.elapsedRealtime() - expected
             if (t1InFlight.get()) {
@@ -453,7 +511,9 @@ class OrderChainEngine(
             intervalMs = activeIntervalMs,
             tapDurationMs = activeTapDurationMs,
             lastErrorFeedback = lastErrorFeedback,
-            isRunning = running
+            isRunning = running,
+            phase = phase,
+            t2Slot = currentT2Slot
         )
     }
 }

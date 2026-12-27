@@ -42,38 +42,89 @@ class TimesyncOverlayController(
 
     private val countdownRunnable = object : Runnable {
         override fun run() {
-            val target = armedTargetEpochMs
-            val lock = optimizer.currentLock()
             val tel = latestTelemetry
-
-            if (target != null && lock != null && engine.currentMode() == SessionMode.SCHEDULED_WAR) {
-                val nowEpoch = lock.syncedEpochNow(SystemClock.elapsedRealtime())
-                val remainingMs = target - nowEpoch
-                if (remainingMs > 0L) {
-                    val sec = remainingMs / 1000L
-                    val ms = remainingMs % 1000L
-                    val label = String.format(Locale.US, "-%ds.%03d", sec, ms)
-                    tvStatus.text = label
-                    tvMiniStatus.text = "Skipper • $label"
-                } else if (tel?.outcome == ChainOutcome.TEMBUS) {
-                    tvStatus.text = "TEMBUS!"
-                    tvMiniStatus.text = "Skipper • TEMBUS!"
-                    armedTargetEpochMs = null
-                    onActiveStateChanged(false)
-                } else if (tel != null && tel.t2Dispatched > 0) {
-                    val label = "ORDER #${tel.t2Dispatched}"
-                    tvStatus.text = label
-                    tvMiniStatus.text = "Skipper • $label"
-                } else {
-                    tvStatus.text = "WAIT T1"
-                    tvMiniStatus.text = "Skipper • WAIT T1"
+            if (tel?.phase == ChainPhase.ARMED) {
+                val target = armedTargetEpochMs
+                val lock = optimizer.currentLock()
+                if (target != null && lock != null) {
+                    val remainingMs = target - lock.syncedEpochNow(SystemClock.elapsedRealtime())
+                    val countdown = if (remainingMs > 0L) {
+                        String.format(Locale.US, "-%ds.%03d", remainingMs / 1000L, remainingMs % 1000L)
+                    } else "ARMED"
+                    setStatusText("ARMED • $countdown")
                 }
-            } else if (lock == null && engine.currentMode() == SessionMode.NONE && armedTargetEpochMs == null) {
-                tvStatus.text = "NO-LOCK"
-                tvMiniStatus.text = "Skipper • NO-LOCK"
+            } else if (tel == null && engine.currentMode() == SessionMode.NONE && armedTargetEpochMs == null) {
+                val lock = optimizer.currentLock()
+                setStatusText(if (lock == null) "NO-LOCK" else "±${lock.rttMs}ms")
             }
-            mainHandler.postDelayed(this, 33L)
+            mainHandler.postDelayed(this, 100L)
         }
+    }
+
+    private var lastStatusRenderElapsed = 0L
+    private var pendingTelemetry: SequenceTelemetry? = null
+    private val telemetryRenderRunnable = Runnable {
+        val telemetry = pendingTelemetry ?: return@Runnable
+        pendingTelemetry = null
+        lastStatusRenderElapsed = SystemClock.elapsedRealtime()
+        renderTelemetry(telemetry)
+    }
+
+    private fun setStatusText(label: String) {
+        tvStatus.text = label
+        tvMiniStatus.text = "Skipper • $label"
+    }
+
+    private fun renderTelemetry(telemetry: SequenceTelemetry) {
+        when (telemetry.phase) {
+            ChainPhase.ARMED -> {
+                setStatusText("ARMED")
+                renderWarToggle(true); renderSpamToggle(false)
+                onActiveStateChanged(true)
+            }
+            ChainPhase.T1_DISP, ChainPhase.JEDA -> {
+                setStatusText(if (telemetry.phase == ChainPhase.T1_DISP) "T1_DISP" else "JEDA")
+                renderWarToggle(telemetry.mode == SessionMode.SCHEDULED_WAR)
+                renderSpamToggle(false)
+                onActiveStateChanged(telemetry.isRunning)
+            }
+            ChainPhase.T2_BURST -> {
+                val isScheduledWar = telemetry.mode == SessionMode.SCHEDULED_WAR
+                val label = if (isScheduledWar) "T2_BURST #${telemetry.t2Dispatched}" else "SPAM #${telemetry.t2Dispatched}"
+                setStatusText(label)
+                renderWarToggle(isScheduledWar)
+                renderSpamToggle(telemetry.mode == SessionMode.CONTINUOUS_SPAM)
+                onActiveStateChanged(telemetry.isRunning)
+            }
+            ChainPhase.TEMBUS -> {
+                armedTargetEpochMs = null
+                setStatusText("TEMBUS!")
+                renderWarToggle(true); renderSpamToggle(false)
+                onActiveStateChanged(false)
+            }
+            ChainPhase.STOP -> {
+                armedTargetEpochMs = null
+                setStatusText("STOP")
+                renderWarToggle(false); renderSpamToggle(false)
+                onActiveStateChanged(false)
+            }
+            ChainPhase.DONE -> {
+                armedTargetEpochMs = null
+                setStatusText("DONE")
+                renderWarToggle(false); renderSpamToggle(false)
+                onActiveStateChanged(false)
+            }
+            ChainPhase.IDLE -> {
+                setStatusText(telemetry.statusLabel)
+                renderWarToggle(false)
+                renderSpamToggle(telemetry.mode == SessionMode.CONTINUOUS_SPAM)
+                onActiveStateChanged(telemetry.isRunning)
+            }
+        }
+        refreshIntervalBadge(telemetry.intervalMs)
+        val feedback = telemetry.lastErrorFeedback
+        if (feedback.isNullOrBlank()) tvFeedback.visibility = View.GONE
+        else { tvFeedback.visibility = View.VISIBLE; tvFeedback.text = feedback }
     }
 
     init {
@@ -88,7 +139,7 @@ class TimesyncOverlayController(
         }
 
         btnToggle.setOnClickListener {
-            val isWarActive = armedTargetEpochMs != null || engine.isSessionRunning()
+            val isWarActive = armedTargetEpochMs != null || engine.isSessionRunning() || latestTelemetry?.phase == ChainPhase.TEMBUS
             if (isWarActive) {
                 armedTargetEpochMs = null
                 engine.stop()
@@ -131,6 +182,10 @@ class TimesyncOverlayController(
                 renderSpamToggle(isActive = false)
                 onActiveStateChanged(false)
             } else {
+                if (latestTelemetry?.phase == ChainPhase.TEMBUS) {
+                    setBusyFeedback("TEMBUS aktif. Tekan STOP pada kapsul sebelum memulai sesi baru.")
+                    return@setOnClickListener
+                }
                 if (engine.isAnyModeRunning() || armedTargetEpochMs != null) {
                     setBusyFeedback("Sesi lain sedang berjalan. Hentikan sesi aktif sebelum Spam.")
                     return@setOnClickListener
@@ -210,47 +265,17 @@ class TimesyncOverlayController(
 
         engine.setListener { telemetry ->
             latestTelemetry = telemetry
-            refreshIntervalBadge(telemetry.intervalMs)
-            when (telemetry.outcome) {
-                ChainOutcome.TEMBUS -> {
-                    armedTargetEpochMs = null
-                    tvStatus.text = "TEMBUS!"
-                    tvMiniStatus.text = "Skipper • TEMBUS!"
-                    renderWarToggle(isActive = false)
-                    renderSpamToggle(isActive = false)
-                    onActiveStateChanged(false)
-                }
-                ChainOutcome.COMPLETED_MAX, ChainOutcome.STOPPED, ChainOutcome.IDLE -> {
-                    armedTargetEpochMs = null
-                    tvStatus.text = telemetry.statusLabel
-                    tvMiniStatus.text = "Skipper • ${telemetry.statusLabel}"
-                    renderWarToggle(isActive = false)
-                    renderSpamToggle(isActive = false)
-                    onActiveStateChanged(false)
-                }
-                ChainOutcome.SPAMMING -> {
-                    tvStatus.text = telemetry.statusLabel
-                    tvMiniStatus.text = "Skipper • ${telemetry.statusLabel}"
-                    renderWarToggle(isActive = false)
-                    renderSpamToggle(isActive = true)
-                    onActiveStateChanged(true)
-                }
-                ChainOutcome.RUNNING -> {
-                    if (armedTargetEpochMs == null || telemetry.t2Dispatched > 0) {
-                        tvStatus.text = telemetry.statusLabel
-                        tvMiniStatus.text = "Skipper • ${telemetry.statusLabel}"
-                    }
-                    renderSpamToggle(isActive = false)
-                    renderWarToggle(isActive = telemetry.mode == SessionMode.SCHEDULED_WAR)
-                    onActiveStateChanged(true)
-                }
-            }
-            val fb = telemetry.lastErrorFeedback
-            if (fb.isNullOrBlank()) {
-                tvFeedback.visibility = View.GONE
+            if (telemetry.phase == ChainPhase.T2_BURST) {
+                val now = SystemClock.elapsedRealtime()
+                val delay = (120L - (now - lastStatusRenderElapsed)).coerceAtLeast(0L)
+                pendingTelemetry = telemetry
+                mainHandler.removeCallbacks(telemetryRenderRunnable)
+                if (delay == 0L) telemetryRenderRunnable.run()
+                else mainHandler.postDelayed(telemetryRenderRunnable, delay)
             } else {
-                tvFeedback.visibility = View.VISIBLE
-                tvFeedback.text = fb
+                pendingTelemetry = null
+                mainHandler.removeCallbacks(telemetryRenderRunnable)
+                renderTelemetry(telemetry)
             }
         }
 
@@ -297,6 +322,8 @@ class TimesyncOverlayController(
 
     fun release() {
         mainHandler.removeCallbacks(countdownRunnable)
+        mainHandler.removeCallbacks(telemetryRenderRunnable)
+        pendingTelemetry = null
     }
 
     private fun renderWarToggle(isActive: Boolean) {

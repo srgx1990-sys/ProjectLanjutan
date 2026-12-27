@@ -34,6 +34,12 @@ import java.util.concurrent.Executors
 class TimesyncAccessibilityService : AccessibilityService() {
 
     companion object {
+        private const val TOKOPEDIA_PACKAGE = "com.tokopedia.tkpd"
+        private const val SHOPEE_PACKAGE = "com.shopee.id"
+        private const val SHOPEE_LITE_PACKAGE = "com.shopee.lite"
+        private const val TOKOPEDIA_TEMBUS_GRACE_MS = 250L
+        private const val SHOPEE_TEMBUS_GRACE_MS = 650L
+
         @Volatile
         var instance: TimesyncAccessibilityService? = null
             private set
@@ -126,6 +132,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     fun relaunchAndLockNtp(onLockComplete: ((String) -> Unit)? = null) {
         if (!canShowOverlay()) return
+        if (::engine.isInitialized) engine.stop() // Relaunch clears a latched TEMBUS state.
         detachOverlays()
         markersHiddenForExecution = false
         attachOverlays()
@@ -457,7 +464,33 @@ class TimesyncAccessibilityService : AccessibilityService() {
         engine.markCheckoutSuccess()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val ev = event ?: return
+        if (!::engine.isInitialized || !engine.isT2BurstDetectionActive()) return
+        val packageName = ev.packageName?.toString() ?: return
+
+        val textParts = ArrayList<String>(ev.text.size + 2)
+        ev.text.forEach { value -> if (!value.isNullOrBlank()) textParts.add(value.toString()) }
+        ev.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let(textParts::add)
+        val combined = textParts.joinToString(" ").lowercase(Locale.ROOT)
+
+        when (packageName) {
+            TOKOPEDIA_PACKAGE -> {
+                if (combined.contains("bayar sebelum") || combined.contains("total tagihan")) {
+                    engine.reportTembusCandidate("tokopedia_checkout", TOKOPEDIA_TEMBUS_GRACE_MS)
+                }
+            }
+            SHOPEE_PACKAGE, SHOPEE_LITE_PACKAGE -> {
+                val legacyText = combined.contains("terjadi kesalahan") || combined.contains("muat ulang")
+                val className = ev.className?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                val splashIndication = className.contains("splash") || combined.contains("splash screen")
+                if (legacyText || splashIndication) {
+                    engine.reportTembusCandidate("shopee_legacy_transition", SHOPEE_TEMBUS_GRACE_MS)
+                }
+            }
+            else -> Unit
+        }
+    }
 
     override fun onInterrupt() {
         if (::engine.isInitialized) engine.stop()

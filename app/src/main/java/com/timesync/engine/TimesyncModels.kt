@@ -37,6 +37,10 @@ enum class ChainOutcome {
     STOPPED
 }
 
+enum class ChainPhase {
+    IDLE, ARMED, T1_DISP, JEDA, T2_BURST, TEMBUS, STOP, DONE
+}
+
 object TimingBounds {
     const val MIN_DELAY_MS = 0L
     const val MAX_DELAY_MS = 7000L
@@ -173,5 +177,7 @@ data class SequenceTelemetry(
     val intervalMs: Long,
     val tapDurationMs: Long,
     val lastErrorFeedback: String? = null,
-    val isRunning: Boolean
+    val isRunning: Boolean,
+    val phase: ChainPhase = ChainPhase.IDLE,
+    val t2Slot: Int = -1
 )
