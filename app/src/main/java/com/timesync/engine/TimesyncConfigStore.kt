@@ -32,8 +32,8 @@ class TimesyncConfigStore(context: Context) {
         set(value) { prefs.edit().putLong("t1_to_t2_delay_ms", TimingBounds.clampDelayMs(value)).apply() }
 
     var correctionMs: Long
-        get() = TimingBounds.clampDelayMs(prefs.getLong("correction_ms", 0L))
-        set(value) { prefs.edit().putLong("correction_ms", TimingBounds.clampDelayMs(value)).apply() }
+        get() = TimingBounds.clampCorrectionMs(prefs.getLong("correction_ms", 0L))
+        set(value) { prefs.edit().putLong("correction_ms", TimingBounds.clampCorrectionMs(value)).apply() }
 
     private val defaultProfiles = listOf(
         WarProfile("Shopee", 80L, 50L, 0L),
@@ -63,7 +63,7 @@ class TimesyncConfigStore(context: Context) {
                             name,
                             TimingBounds.clampIntervalMs(item.optLong("intervalMs", 80L)),
                             TimingBounds.clampDelayMs(item.optLong("t1ToT2DelayMs", 0L)),
-                            TimingBounds.clampDelayMs(item.optLong("correctionMs", 0L))
+                            TimingBounds.clampCorrectionMs(item.optLong("correctionMs", 0L))
                         )
                     )
                 }
@@ -84,7 +84,7 @@ class TimesyncConfigStore(context: Context) {
             name = name,
             intervalMs = TimingBounds.clampIntervalMs(profile.intervalMs),
             t1ToT2DelayMs = TimingBounds.clampDelayMs(profile.t1ToT2DelayMs),
-            correctionMs = TimingBounds.clampDelayMs(profile.correctionMs)
+            correctionMs = TimingBounds.clampCorrectionMs(profile.correctionMs)
         )
         val profiles = getProfiles().toMutableList()
         val index = profiles.indexOfFirst { it.name.equals(name, ignoreCase = true) }
@@ -128,26 +128,14 @@ class TimesyncConfigStore(context: Context) {
                 .put("name", profile.name)
                 .put("intervalMs", TimingBounds.clampIntervalMs(profile.intervalMs))
                 .put("t1ToT2DelayMs", TimingBounds.clampDelayMs(profile.t1ToT2DelayMs))
-                .put("correctionMs", TimingBounds.clampDelayMs(profile.correctionMs)))
+                .put("correctionMs", TimingBounds.clampCorrectionMs(profile.correctionMs)))
         }
         prefs.edit().putString("war_profiles_json", array.toString()).apply()
     }
     var lastProbeSummary: String
-        get() = prefs.getString("last_probe_summary", "NTP belum di-probe • Tekan Sync / Probe NTP")
-            ?: "NTP belum di-probe • Tekan Sync / Probe NTP"
-        set(value) { prefs.edit().putString("last_probe_summary", value).apply() }
-
-    var learnedBiasMs: Long
-        get() = TimingBounds.clampLearnedBiasMs(prefs.getLong("learned_bias_ms", 0L))
-        set(value) { prefs.edit().putLong("learned_bias_ms", TimingBounds.clampLearnedBiasMs(value)).apply() }
-
-    var learnedT2BiasMs: Long
-        get() = TimingBounds.clampLearnedBiasMs(prefs.getLong("learned_t2_bias_ms", 0L))
-        set(value) { prefs.edit().putLong("learned_t2_bias_ms", TimingBounds.clampLearnedBiasMs(value)).apply() }
-
-    fun resetLearnedBias() {
-        prefs.edit().putLong("learned_bias_ms", 0L).putLong("learned_t2_bias_ms", 0L).apply()
-    }
+        get() = (prefs.getString("last_probe_summary", "NTP belum di-probe • Tekan Sync / Probe NTP")
+            ?: "NTP belum di-probe • Tekan Sync / Probe NTP").substringBefore(" • Bias:")
+        set(value) { prefs.edit().putString("last_probe_summary", value.substringBefore(" • Bias:")).apply() }
 
     fun loadT1Marker(): NormalizedPoint =
         NormalizedPoint(prefs.getFloat("t1_x", 0.5f), prefs.getFloat("t1_y", 0.85f))

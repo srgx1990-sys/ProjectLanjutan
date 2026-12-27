@@ -26,6 +26,7 @@ import com.timesync.engine.OrderChainEngine
 import com.timesync.engine.OrderSequenceConfig
 import com.timesync.engine.TimesyncConfigStore
 import com.timesync.engine.TimesyncOverlayController
+import com.timesync.engine.TimingBounds
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -84,62 +85,10 @@ class TimesyncAccessibilityService : AccessibilityService() {
         t1Norm = store.loadT1Marker()
         t2Norm = store.loadT2Marker()
 
-        wireAutoCalibration()
         if (canShowOverlay()) {
             relaunchAndLockNtp()
         } else {
             Log.w("TimesyncService", "SYSTEM_ALERT_WINDOW belum diizinkan; overlay ditunda.")
-        }
-    }
-
-    fun resetLearnedBias() {
-        store.resetLearnedBias()
-        engine.eventLog.record("BIAS_RESET", "learnedBiasMs=0")
-    }
-
-    private fun wireAutoCalibration() {
-        engine.setT1DeltaListener { deltaMs ->
-            val lock = optimizer.currentLock()
-            val lockFreshAndHealthy = lock != null &&
-                lock.rttMs <= 250L &&
-                lock.spreadMs <= 120L &&
-                (android.os.SystemClock.elapsedRealtime() - lock.lockedAtElapsedMs) <= 300_000L
-
-            val snap = engine.snapshot()
-            val noOsRejectOrCancel = snap.t1Cancelled == 0 && snap.t2Cancelled == 0 && snap.lastErrorFeedback == null
-
-            if (!lockFreshAndHealthy || !noOsRejectOrCancel) {
-                engine.eventLog.record(
-                    "AUTO_BIAS_SKIP",
-                    "delta=${deltaMs}ms healthy=$lockFreshAndHealthy clean=$noOsRejectOrCancel"
-                )
-                return@setT1DeltaListener
-            }
-
-            val absDelta = kotlin.math.abs(deltaMs)
-            if (absDelta in 40L..1200L) {
-                val prev = store.learnedBiasMs
-                val step = (deltaMs * 0.25).toLong().coerceIn(-120L, 120L)
-                val updated = com.timesync.engine.TimingBounds.clampLearnedBiasMs(prev + step)
-                store.learnedBiasMs = updated
-                engine.eventLog.record("AUTO_BIAS", "delta=${deltaMs}ms step=${step}ms bias ${prev}->${updated}ms")
-            }
-        }
-        engine.setT2BiasListener { stepMs ->
-            val lock = optimizer.currentLock()
-            val lockHealthy = lock != null &&
-                lock.rttMs <= 250L &&
-                lock.spreadMs <= 120L &&
-                (android.os.SystemClock.elapsedRealtime() - lock.lockedAtElapsedMs) <= 300_000L
-            val snap = engine.snapshot()
-            if (!lockHealthy || snap.t2Cancelled != 0 || snap.lastErrorFeedback != null) {
-                engine.eventLog.record("AUTO_T2_SKIP", "step=${stepMs}ms")
-                return@setT2BiasListener
-            }
-            val prev = store.learnedT2BiasMs
-            val updated = com.timesync.engine.TimingBounds.clampLearnedBiasMs(prev + stepMs)
-            store.learnedT2BiasMs = updated
-            engine.eventLog.record("AUTO_T2_BIAS", "step=${stepMs}ms bias ${prev}->${updated}ms")
         }
     }
 
@@ -186,8 +135,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         ntpExecutor.execute {
             val result = optimizer.lockFromProbeOrFresh(maxAgeMs = 0L)
             val baseSummary = result.toOneLineSummary()
-            val biasMs = store.learnedBiasMs
-            val summary = if (biasMs != 0L) "$baseSummary • Bias:%+dms".format(Locale.US, biasMs) else baseSummary
+            val summary = baseSummary
             store.lastProbeSummary = summary
             Log.i("TimesyncService", "NTP locked on launch: $summary")
             val st = result.state
@@ -279,18 +227,15 @@ class TimesyncAccessibilityService : AccessibilityService() {
                         t1Norm = t1Norm,
                         t2Norm = t2Norm,
                         config = OrderSequenceConfig(
-                            maxOrders = 30,
+                            maxOrders = TimingBounds.MAX_ORDERS,
                             intervalMs = intervalMs,
                             t1CorrectionMs = store.correctionMs,
                             t1ToT2DelayMs = store.t1ToT2DelayMs,
                             tapDurationMs = 15L,
                             autoDetectOsLimits = true
                         ),
-                        respectInsets = false,
                         t1ExactPoint = t1Exact,
-                        t2ExactPoint = t2Exact,
-                        learnedBiasMs = store.learnedBiasMs,
-                        learnedT2BiasMs = store.learnedT2BiasMs
+                        t2ExactPoint = t2Exact
                     )
                 },
                 onStartSpamT2 = { intervalMs ->
@@ -299,18 +244,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
                         intervalMs = intervalMs,
                         tapDurationMs = 15L,
                         autoDetectOsLimits = true
-                    )
-                },
-                onRunSinglePairTest = {
-                    val t1Exact = exactCenterPoint(marker1View, t1Norm)
-                    val t2Exact = exactCenterPoint(marker2View, t2Norm)
-                    engine.startSinglePairTestNormalized(
-                        t1Norm = t1Norm,
-                        t2Norm = t2Norm,
-                        tapDurationMs = 15L,
-                        autoDetectOsLimits = true,
-                        t1ExactPoint = t1Exact,
-                        t2ExactPoint = t2Exact
                     )
                 },
                 onActiveStateChanged = { active -> setMarkersVisibilityForExecution(active) },

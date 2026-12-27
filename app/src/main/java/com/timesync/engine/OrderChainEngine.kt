@@ -22,11 +22,6 @@ class OrderChainEngine(
     private val handler: Handler = Handler(Looper.getMainLooper()),
     val eventLog: TimesyncEventLog = TimesyncEventLog()
 ) {
-    companion object {
-        private const val TEST_T1_T2_GAP_MS = 250L
-        private const val TEST_GESTURE_TIMEOUT_MS = 2000L
-    }
-
     private val t1InFlight = AtomicBoolean(false)
     private val t2InFlight = AtomicBoolean(false)
 
@@ -51,24 +46,12 @@ class OrderChainEngine(
     @Volatile private var consecutiveOsRejects: Int = 0
     @Volatile private var lastErrorFeedback: String? = null
     @Volatile private var listener: ((SequenceTelemetry) -> Unit)? = null
-    @Volatile private var onT1DeltaMeasured: ((Long) -> Unit)? = null
-    @Volatile private var onT2BiasMeasured: ((Long) -> Unit)? = null
-
-    fun setT1DeltaListener(cb: ((Long) -> Unit)?) {
-        onT1DeltaMeasured = cb
-    }
-
-    fun setT2BiasListener(cb: ((Long) -> Unit)?) {
-        onT2BiasMeasured = cb
-    }
-
     fun setListener(cb: ((SequenceTelemetry) -> Unit)?) {
         listener = cb
     }
 
     fun currentMode(): SessionMode = activeMode
     fun isSessionRunning(): Boolean = running && activeMode == SessionMode.SCHEDULED_WAR
-    fun isTestRunning(): Boolean = running && activeMode == SessionMode.DRY_RUN_TEST
     fun isSpamRunning(): Boolean = running && activeMode == SessionMode.CONTINUOUS_SPAM
     fun isAnyModeRunning(): Boolean = running && activeMode != SessionMode.NONE
 
@@ -103,9 +86,7 @@ class OrderChainEngine(
             outcome = ChainOutcome.STOPPED
         }
         activeMode = SessionMode.NONE
-        t1InFlight.set(false)
-        t2InFlight.set(false)
-        eventLog.record("STOP", "manual/finish")
+        eventLog.record("STOP", "manual/finish; pending queue cancelled")
         listener?.invoke(snapshot(running = false))
     }
 
@@ -116,17 +97,13 @@ class OrderChainEngine(
         outcome = ChainOutcome.TEMBUS
         activeMode = SessionMode.NONE
         running = false
-        t1InFlight.set(false)
-        t2InFlight.set(false)
-        eventLog.record("TEMBUS", "checkout success")
+        eventLog.record("TEMBUS", "checkout success; pending queue cancelled")
         listener?.invoke(snapshot(running = false))
     }
 
     private fun resetCountersForNewSession(mode: SessionMode): Long {
         clearPendingRunnables()
         val token = ++sessionToken
-        t1InFlight.set(false)
-        t2InFlight.set(false)
         t1Dispatched.set(0); t1Completed.set(0); t1Cancelled.set(0)
         t2Dispatched.set(0); t2Completed.set(0); t2Cancelled.set(0)
         droppedTicks.set(0)
@@ -138,134 +115,6 @@ class OrderChainEngine(
     }
 
     /**
-     * Pre-war check: dispatch exactly one tap at T1, then one at T2.
-     * The short gap starts only after Android reports T1 gesture completion.
-     */
-    fun startSinglePairTestNormalized(
-        t1Norm: NormalizedPoint,
-        t2Norm: NormalizedPoint,
-        tapDurationMs: Long = 15L,
-        autoDetectOsLimits: Boolean = true,
-        t1ExactPoint: PointF? = null,
-        t2ExactPoint: PointF? = null
-    ) {
-        if (isAnyModeRunning()) {
-            eventLog.record("TEST_BLOCKED", "activeMode=$activeMode; existing session preserved")
-            return
-        }
-
-        val viewport = DisplayMetricsResolver.resolve(service)
-        val t1Point = t1ExactPoint ?: t1Norm.toScreenPointExact(viewport.widthPx, viewport.heightPx)
-        val t2Point = t2ExactPoint ?: t2Norm.toScreenPointExact(viewport.widthPx, viewport.heightPx)
-
-        val token = resetCountersForNewSession(SessionMode.DRY_RUN_TEST)
-        activeMaxOrders = 1
-        activeTapDurationMs = tapDurationMs.coerceAtLeast(1L)
-        this.autoDetectOsLimits = autoDetectOsLimits
-        outcome = ChainOutcome.RUNNING
-
-        eventLog.record("TEST_START", "sequence=T1(1 tap)->T2(1 tap); gap=${TEST_T1_T2_GAP_MS}ms")
-        listener?.invoke(snapshot(running = true))
-
-        dispatchTap(
-            point = t1Point,
-            inFlight = t1InFlight,
-            onAccepted = {
-                if (!isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@dispatchTap
-                t1Dispatched.set(1)
-                eventLog.record("TEST_T1_DISPATCH", "acceptedByAccessibility=true")
-                listener?.invoke(snapshot(running = true))
-            },
-            onFinished = { completed ->
-                if (token != sessionToken || !isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@dispatchTap
-                if (!completed) {
-                    t1Cancelled.incrementAndGet()
-                    eventLog.record("TEST_T1_RESULT", "result=FAIL reason=gesture_cancelled")
-                    eventLog.record("TEST_T2_RESULT", "result=SKIPPED reason=T1_failed")
-                    eventLog.record("TEST_RESULT", "result=FAIL T1=FAIL T2=SKIPPED")
-                    handleOsLimitFeedback("TEST_T1", "onCancelled")
-                    stop()
-                    return@dispatchTap
-                }
-
-                t1Completed.incrementAndGet()
-                eventLog.record("TEST_T1_RESULT", "result=SUCCESS reason=gesture_completed")
-                listener?.invoke(snapshot(running = true))
-
-                postTracked(TEST_T1_T2_GAP_MS) {
-                    if (!isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@postTracked
-                    dispatchTap(
-                        point = t2Point,
-                        inFlight = t2InFlight,
-                        onAccepted = {
-                            if (!isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@dispatchTap
-                            t2Dispatched.set(1)
-                            eventLog.record("TEST_T2_DISPATCH", "acceptedByAccessibility=true")
-                            listener?.invoke(snapshot(running = true))
-                        },
-                        onFinished = { t2CompletedSuccessfully ->
-                            if (token != sessionToken || !isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@dispatchTap
-                            if (t2CompletedSuccessfully) {
-                                t2Completed.incrementAndGet()
-                                eventLog.record("TEST_T2_RESULT", "result=SUCCESS reason=gesture_completed")
-                                eventLog.record("TEST_RESULT", "result=PASS T1=SUCCESS T2=SUCCESS")
-                                outcome = ChainOutcome.COMPLETED_MAX
-                                activeMode = SessionMode.NONE
-                                running = false
-                                listener?.invoke(snapshot(running = false))
-                            } else {
-                                t2Cancelled.incrementAndGet()
-                                eventLog.record("TEST_T2_RESULT", "result=FAIL reason=gesture_cancelled")
-                                eventLog.record("TEST_RESULT", "result=FAIL T1=SUCCESS T2=FAIL")
-                                handleOsLimitFeedback("TEST_T2", "onCancelled")
-                                stop()
-                            }
-                        },
-                        onRejected = {
-                            if (token != sessionToken || !isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@dispatchTap
-                            t2Cancelled.incrementAndGet()
-                            eventLog.record("TEST_T2_RESULT", "result=FAIL reason=dispatch_rejected")
-                            eventLog.record("TEST_RESULT", "result=FAIL T1=SUCCESS T2=FAIL")
-                            handleOsLimitFeedback("TEST_T2", "dispatchGesture ditolak OS")
-                            stop()
-                        }
-                    )
-                    postTracked(TEST_GESTURE_TIMEOUT_MS) {
-                        if (isTokenActive(token, SessionMode.DRY_RUN_TEST) &&
-                            t2Dispatched.get() > t2Completed.get() + t2Cancelled.get()
-                        ) {
-                            t2Cancelled.incrementAndGet()
-                            eventLog.record("TEST_T2_RESULT", "result=FAIL reason=callback_timeout")
-                            eventLog.record("TEST_RESULT", "result=FAIL T1=SUCCESS T2=FAIL")
-                            stop()
-                        }
-                    }
-                }
-            },
-            onRejected = {
-                if (token != sessionToken || !isTokenActive(token, SessionMode.DRY_RUN_TEST)) return@dispatchTap
-                t1Cancelled.incrementAndGet()
-                eventLog.record("TEST_T1_RESULT", "result=FAIL reason=dispatch_rejected")
-                eventLog.record("TEST_T2_RESULT", "result=SKIPPED reason=T1_dispatch_rejected")
-                eventLog.record("TEST_RESULT", "result=FAIL T1=FAIL T2=SKIPPED")
-                handleOsLimitFeedback("TEST_T1", "dispatchGesture ditolak OS")
-                stop()
-            }
-        )
-        postTracked(TEST_GESTURE_TIMEOUT_MS) {
-            if (isTokenActive(token, SessionMode.DRY_RUN_TEST) &&
-                t1Dispatched.get() > t1Completed.get() + t1Cancelled.get()
-            ) {
-                t1Cancelled.incrementAndGet()
-                eventLog.record("TEST_T1_RESULT", "result=FAIL reason=callback_timeout")
-                eventLog.record("TEST_T2_RESULT", "result=SKIPPED reason=T1_callback_timeout")
-                eventLog.record("TEST_RESULT", "result=FAIL T1=FAIL T2=SKIPPED")
-                stop()
-            }
-        }
-    }
-
-    /**
      * Mode Spam T2 tanpa batas sampai tombol Stop ditekan.
      */
     fun startContinuousSpamT2(
@@ -274,6 +123,12 @@ class OrderChainEngine(
         tapDurationMs: Long = 15L,
         autoDetectOsLimits: Boolean = true
     ) {
+        if (isAnyModeRunning() || t1InFlight.get() || t2InFlight.get()) {
+            lastErrorFeedback = "Gesture sebelumnya masih diselesaikan; Spam baru ditolak."
+            eventLog.record("SPAM_BLOCKED", "activeMode=$activeMode t1InFlight=${t1InFlight.get()} t2InFlight=${t2InFlight.get()}")
+            listener?.invoke(snapshot(running = false))
+            return
+        }
         val token = resetCountersForNewSession(SessionMode.CONTINUOUS_SPAM)
         activeIntervalMs = TimingBounds.clampIntervalMs(intervalMs)
         activeTapDurationMs = tapDurationMs.coerceAtLeast(1L)
@@ -326,24 +181,13 @@ class OrderChainEngine(
         t1Norm: NormalizedPoint,
         t2Norm: NormalizedPoint?,
         config: OrderSequenceConfig,
-        respectInsets: Boolean = false,
         t1ExactPoint: PointF? = null,
-        t2ExactPoint: PointF? = null,
-        learnedBiasMs: Long = 0L,
-        learnedT2BiasMs: Long = 0L
+        t2ExactPoint: PointF? = null
     ) {
         val viewport = DisplayMetricsResolver.resolve(service)
         val t1Point = t1ExactPoint ?: t1Norm.toScreenPointExact(viewport.widthPx, viewport.heightPx)
         val t2Point = t2ExactPoint ?: t2Norm?.toScreenPointExact(viewport.widthPx, viewport.heightPx)
-        startChain(
-            clock = clock,
-            targetEpochMs = targetEpochMs,
-            t1Point = t1Point,
-            t2Point = t2Point,
-            config = config,
-            learnedBiasMs = learnedBiasMs,
-            learnedT2BiasMs = learnedT2BiasMs
-        )
+        startChain(clock, targetEpochMs, t1Point, t2Point, config)
     }
 
     fun startChain(
@@ -353,26 +197,13 @@ class OrderChainEngine(
         t2Point: PointF?,
         config: OrderSequenceConfig
     ) {
-        startChain(
-            clock = clock,
-            targetEpochMs = targetEpochMs,
-            t1Point = t1Point,
-            t2Point = t2Point,
-            config = config,
-            learnedBiasMs = 0L,
-            learnedT2BiasMs = 0L
-        )
-    }
+        if (isAnyModeRunning() || t1InFlight.get() || t2InFlight.get()) {
+            lastErrorFeedback = "Gesture sebelumnya masih diselesaikan; WAR_ARM baru ditolak."
+            eventLog.record("WAR_ARM_BLOCKED", "activeMode=$activeMode t1InFlight=${t1InFlight.get()} t2InFlight=${t2InFlight.get()}")
+            listener?.invoke(snapshot(running = false))
+            return
+        }
 
-    fun startChain(
-        clock: LockedClockState,
-        targetEpochMs: Long,
-        t1Point: PointF,
-        t2Point: PointF?,
-        config: OrderSequenceConfig,
-        learnedBiasMs: Long,
-        learnedT2BiasMs: Long = 0L
-    ) {
         val token = resetCountersForNewSession(SessionMode.SCHEDULED_WAR)
         activeMaxOrders = TimingBounds.clampOrders(config.maxOrders)
         activeIntervalMs = TimingBounds.clampIntervalMs(config.intervalMs)
@@ -381,14 +212,14 @@ class OrderChainEngine(
         outcome = ChainOutcome.RUNNING
 
         val nowElapsed = SystemClock.elapsedRealtime()
-        val clampedBias = TimingBounds.clampLearnedBiasMs(learnedBiasMs)
-        val clampedT2Bias = TimingBounds.clampLearnedBiasMs(learnedT2BiasMs)
-        val startDelayMs = clock.startDelayMs(targetEpochMs, nowElapsed, config.t1CorrectionMs, clampedBias)
-        val t1ToT2DelayMs = TimingBounds.clampDelayMs(config.t1ToT2DelayMs)
+        val correctionMs = TimingBounds.clampCorrectionMs(config.t1CorrectionMs)
+        val t1ScheduledElapsed = clock.elapsedDeadlineMs(targetEpochMs, correctionMs)
+        val t2StartScheduledElapsed = t1ScheduledElapsed + TimingBounds.clampDelayMs(config.t1ToT2DelayMs)
+        val startDelayMs = (t1ScheduledElapsed - nowElapsed).coerceAtLeast(0L)
 
         eventLog.record(
             "WAR_ARM",
-            "wait=${startDelayMs}ms bias=${clampedBias}ms int=${activeIntervalMs}ms jeda=${t1ToT2DelayMs}ms"
+            "wait=${startDelayMs}ms target=${targetEpochMs} correction=${correctionMs}ms t1Elapsed=${t1ScheduledElapsed} t2AnchorElapsed=${t2StartScheduledElapsed} int=${activeIntervalMs}ms jeda=${config.t1ToT2DelayMs}ms max=${activeMaxOrders}"
         )
         listener?.invoke(snapshot(running = true))
 
@@ -404,37 +235,39 @@ class OrderChainEngine(
                     val actualEpoch = clock.syncedEpochNow(t1DispatchedElapsed)
                     val deltaMs = actualEpoch - targetEpochMs
                     eventLog.record("T1_OK", "dispatched delta=${deltaMs}ms")
-                    onT1DeltaMeasured?.invoke(deltaMs)
                     listener?.invoke(snapshot(running = true))
-
-                    val compensatedStartElapsed = (t1DispatchedElapsed + t1ToT2DelayMs - clampedT2Bias)
-                        .coerceAtLeast(t1DispatchedElapsed)
-                    scheduleT2Chain(
-                        token = token,
-                        t2Point = t2Point ?: t1Point,
-                        startElapsed = compensatedStartElapsed,
-                        config = config
-                    )
                 },
                 onFinished = { completed ->
-                    if (token != sessionToken) return@dispatchTap
-                    if (completed) {
-                        t1Completed.incrementAndGet()
-                        consecutiveOsRejects = 0
-                    } else {
+                    if (token != sessionToken || !isTokenActive(token, SessionMode.SCHEDULED_WAR)) return@dispatchTap
+                    if (!completed) {
                         t1Cancelled.incrementAndGet()
                         handleOsLimitFeedback("T1", "onCancelled")
+                        stop()
+                        return@dispatchTap
                     }
-                    listener?.invoke(snapshot(running = isTokenActive(token, SessionMode.SCHEDULED_WAR)))
+
+                    t1Completed.incrementAndGet()
+                    consecutiveOsRejects = 0
+                    eventLog.record("T1_GESTURE", "completed; T2 remains on absolute scheduled anchor")
+                    listener?.invoke(snapshot(running = true))
                 },
                 onRejected = {
-                    if (token != sessionToken) return@dispatchTap
+                    if (token != sessionToken || !isTokenActive(token, SessionMode.SCHEDULED_WAR)) return@dispatchTap
                     t1Cancelled.incrementAndGet()
                     handleOsLimitFeedback("T1", "dispatchGesture ditolak OS")
                     stop()
                 }
             )
         }
+
+        // T2 uses the same NTP-derived elapsed clock and does not wait for T1 callback.
+        // T1 is posted first so a zero-gap / already-due schedule dispatches T1 first.
+        scheduleT2Chain(
+            token = token,
+            t2Point = t2Point ?: t1Point,
+            startElapsed = t2StartScheduledElapsed,
+            config = config
+        )
     }
 
     private fun scheduleT2Chain(
@@ -444,71 +277,77 @@ class OrderChainEngine(
         config: OrderSequenceConfig
     ) {
         var slot = 0
+        val slotLimit = activeMaxOrders.coerceIn(1, TimingBounds.MAX_ORDERS)
+        // Freeze interval for this burst; OS feedback cannot move any slot deadline.
+        val burstIntervalMs = activeIntervalMs
+
+        fun finishBurst() {
+            if (!isTokenActive(token, SessionMode.SCHEDULED_WAR)) return
+            outcome = ChainOutcome.COMPLETED_MAX
+            activeMode = SessionMode.NONE
+            running = false
+            eventLog.record("T2_BURST_DONE", "slots=$slotLimit dispatched=${t2Dispatched.get()}")
+            listener?.invoke(snapshot(running = false))
+        }
 
         fun tick() {
             if (!isTokenActive(token, SessionMode.SCHEDULED_WAR)) return
-            if (t2Dispatched.get() >= activeMaxOrders) {
-                outcome = ChainOutcome.COMPLETED_MAX
-                activeMode = SessionMode.NONE
-                running = false
-                listener?.invoke(snapshot(running = false))
+            if (slot >= slotLimit) {
+                finishBurst()
                 return
             }
 
-            val expected = startElapsed + (slot * activeIntervalMs)
+            val currentSlot = slot
+            val expected = startElapsed + (currentSlot.toLong() * burstIntervalMs)
             val slip = SystemClock.elapsedRealtime() - expected
-            if (slot > 0 && slip > config.dropLateTickThresholdMs) {
+            if (t1InFlight.get()) {
                 droppedTicks.incrementAndGet()
-                slot++
-                val nextWait = (startElapsed + (slot * activeIntervalMs) - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-                postTracked(nextWait) { tick() }
-                return
+                eventLog.record("T2_SKIP", "slot=${currentSlot} reason=t1_gesture_in_flight anchor=${expected}")
+            } else if (slip > config.dropLateTickThresholdMs) {
+                droppedTicks.incrementAndGet()
+                eventLog.record("T2_SKIP", "slot=${currentSlot} reason=late_tick slip=${slip}ms anchor=${expected}")
+            } else {
+                dispatchTap(
+                    point = t2Point,
+                    inFlight = t2InFlight,
+                    onAccepted = {
+                        if (!isTokenActive(token, SessionMode.SCHEDULED_WAR)) return@dispatchTap
+                        val acceptedElapsed = SystemClock.elapsedRealtime()
+                        val t2DriftMs = acceptedElapsed - expected
+                        val orderNum = t2Dispatched.incrementAndGet()
+                        eventLog.record("T2_OK", "order=${orderNum} slot=${currentSlot} drift=${t2DriftMs}ms")
+                        listener?.invoke(snapshot(running = true))
+                    },
+                    onFinished = { completed ->
+                        if (token != sessionToken) return@dispatchTap
+                        if (completed) {
+                            t2Completed.incrementAndGet()
+                            consecutiveOsRejects = 0
+                        } else {
+                            t2Cancelled.incrementAndGet()
+                            handleOsLimitFeedback("T2", "onCancelled")
+                        }
+                        listener?.invoke(snapshot(running = isTokenActive(token, SessionMode.SCHEDULED_WAR)))
+                    },
+                    onRejected = {
+                        if (token != sessionToken) return@dispatchTap
+                        t2Cancelled.incrementAndGet()
+                        handleOsLimitFeedback("T2", "dispatchGesture ditolak OS")
+                        listener?.invoke(snapshot(running = isTokenActive(token, SessionMode.SCHEDULED_WAR)))
+                    },
+                    onBusy = {
+                        droppedTicks.incrementAndGet()
+                        eventLog.record("T2_SKIP", "slot=${currentSlot} reason=t2_gesture_in_flight anchor=${expected}")
+                    }
+                )
             }
 
-            dispatchTap(
-                point = t2Point,
-                inFlight = t2InFlight,
-                onAccepted = {
-                    if (!isTokenActive(token, SessionMode.SCHEDULED_WAR)) return@dispatchTap
-                    val acceptedElapsed = SystemClock.elapsedRealtime()
-                    val t2DriftMs = acceptedElapsed - expected
-                    if (slot == 0 && t2Cancelled.get() == 0 && kotlin.math.abs(t2DriftMs) in 15L..600L) {
-                        val step = (t2DriftMs * 0.25).toLong().coerceIn(-80L, 80L)
-                        onT2BiasMeasured?.invoke(step)
-                    }
-                    eventLog.record("T2_OK", "slot=$slot drift=${t2DriftMs}ms")
-                    val orderNum = t2Dispatched.incrementAndGet()
-                    val reachedMax = config.stopWhenReachedMax && orderNum >= activeMaxOrders
-                    if (reachedMax && outcome != ChainOutcome.TEMBUS) {
-                        outcome = ChainOutcome.COMPLETED_MAX
-                        activeMode = SessionMode.NONE
-                        running = false
-                    }
-                    listener?.invoke(snapshot(running = running))
-                },
-                onFinished = { completed ->
-                    if (token != sessionToken) return@dispatchTap
-                    if (completed) {
-                        t2Completed.incrementAndGet()
-                        consecutiveOsRejects = 0
-                    } else {
-                        t2Cancelled.incrementAndGet()
-                        handleOsLimitFeedback("T2", "onCancelled")
-                    }
-                    listener?.invoke(snapshot(running = isTokenActive(token, SessionMode.SCHEDULED_WAR)))
-                },
-                onRejected = {
-                    if (token != sessionToken) return@dispatchTap
-                    t2Cancelled.incrementAndGet()
-                    handleOsLimitFeedback("T2", "dispatchGesture ditolak OS")
-                    listener?.invoke(snapshot(running = isTokenActive(token, SessionMode.SCHEDULED_WAR)))
-                }
-            )
-
-            slot++
-            if (isTokenActive(token, SessionMode.SCHEDULED_WAR) && t2Dispatched.get() < activeMaxOrders) {
-                val nextWait = (startElapsed + (slot * activeIntervalMs) - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-                postTracked(nextWait) { tick() }
+            slot = currentSlot + 1
+            if (slot < slotLimit && isTokenActive(token, SessionMode.SCHEDULED_WAR)) {
+                val nextDeadline = startElapsed + (slot.toLong() * burstIntervalMs)
+                postTracked((nextDeadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)) { tick() }
+            } else if (slot >= slotLimit && isTokenActive(token, SessionMode.SCHEDULED_WAR)) {
+                finishBurst()
             }
         }
 
@@ -547,10 +386,12 @@ class OrderChainEngine(
         inFlight: AtomicBoolean,
         onAccepted: (Long) -> Unit,
         onFinished: (Boolean) -> Unit,
-        onRejected: () -> Unit
+        onRejected: () -> Unit,
+        onBusy: () -> Unit = {}
     ) {
         if (!inFlight.compareAndSet(false, true)) {
             droppedTicks.incrementAndGet()
+            onBusy()
             return
         }
 
@@ -591,12 +432,10 @@ class OrderChainEngine(
         val t2Count = t2Dispatched.get()
         val label = when {
             outcome == ChainOutcome.TEMBUS -> "TEMBUS!"
-            outcome == ChainOutcome.COMPLETED_MAX && activeMode == SessionMode.NONE && activeMaxOrders == 1 -> "TEST OK"
             outcome == ChainOutcome.COMPLETED_MAX -> "DONE #$activeMaxOrders"
             outcome == ChainOutcome.STOPPED -> "STOPPED"
             outcome == ChainOutcome.IDLE -> "SIAP"
             activeMode == SessionMode.CONTINUOUS_SPAM -> "SPAM #$t2Count"
-            activeMode == SessionMode.DRY_RUN_TEST -> if (t1Dispatched.get() == 0) "TEST T1" else "TEST T2"
             activeMode == SessionMode.SCHEDULED_WAR -> if (t2Count == 0) "WAIT T1" else "ORDER #$t2Count"
             else -> "SIAP"
         }

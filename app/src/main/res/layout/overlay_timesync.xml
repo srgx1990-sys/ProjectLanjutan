@@ -13,7 +13,7 @@
         android:background="@drawable/bg_pill_dark"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="12dp"
+        android:paddingStart="10dp"
         android:paddingTop="6dp"
         android:paddingEnd="8dp"
         android:paddingBottom="6dp">
@@ -73,24 +73,9 @@
             android:textSize="11sp"
             android:textStyle="bold" />
 
-        <Button
-            android:id="@+id/btnTest"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:layout_marginEnd="5dp"
-            android:background="@drawable/bg_btn_tes"
-            android:minWidth="48dp"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:text="Test"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
         <TextView
             android:id="@+id/btnMinimize"
-            android:layout_width="30dp"
+            android:layout_width="28dp"
             android:layout_height="34dp"
             android:layout_marginEnd="4dp"
             android:background="@drawable/bg_btn_interval"
@@ -102,7 +87,7 @@
 
         <ImageButton
             android:id="@+id/btnClose"
-            android:layout_width="30dp"
+            android:layout_width="28dp"
             android:layout_height="34dp"
             android:background="@drawable/bg_btn_close"
             android:contentDescription="Tutup"

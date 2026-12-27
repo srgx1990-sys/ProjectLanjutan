@@ -20,7 +20,6 @@ class TimesyncOverlayController(
     private val onRequestEditInterval: (Long) -> Unit,
     private val onStartScheduledWar: (LockedClockState, Long, Long) -> Unit,
     private val onStartSpamT2: (Long) -> Unit,
-    private val onRunSinglePairTest: () -> Unit,
     private val onActiveStateChanged: (Boolean) -> Unit,
     private val onCloseOverlay: () -> Unit,
     private val onDragBar: (Float, Float) -> Unit
@@ -34,7 +33,6 @@ class TimesyncOverlayController(
     private val btnToggle: Button = root.findViewById(R_id("btnToggleStartStop"))
     private val btnToggleSpam: Button = root.findViewById(R_id("btnToggleSpam"))
     private val tvIntervalBadge: TextView = root.findViewById(R_id("tvIntervalBadge"))
-    private val btnTest: Button = root.findViewById(R_id("btnTest"))
     private val btnMinimize: TextView = root.findViewById(R_id("btnMinimize"))
     private val btnClose: ImageButton = root.findViewById(R_id("btnClose"))
     private val tvFeedback: TextView = root.findViewById(R_id("tvFeedback"))
@@ -80,7 +78,6 @@ class TimesyncOverlayController(
 
     init {
         refreshIntervalBadge(getIntervalMs())
-        btnTest.text = "Test"
         updateLockIdleLabel()
         renderWarToggle(isActive = false)
         renderSpamToggle(isActive = false)
@@ -99,7 +96,7 @@ class TimesyncOverlayController(
                 onActiveStateChanged(false)
             } else {
                 if (engine.isAnyModeRunning()) {
-                    setBusyFeedback("Test/Spam sedang berjalan. Hentikan sesi aktif sebelum MULAI.")
+                    setBusyFeedback("Spam sedang berjalan. Hentikan sesi aktif sebelum MULAI.")
                     return@setOnClickListener
                 }
                 val lock = optimizer.currentLock()
@@ -146,17 +143,6 @@ class TimesyncOverlayController(
                 onActiveStateChanged(true)
                 onStartSpamT2(interval)
             }
-        }
-
-        btnTest.setOnClickListener {
-            if (armedTargetEpochMs != null || engine.isAnyModeRunning()) {
-                setBusyFeedback("Test hanya bisa dijalankan saat MULAI dan Spam tidak aktif.")
-                return@setOnClickListener
-            }
-            renderSpamToggle(isActive = false)
-            renderWarToggle(isActive = false)
-            onActiveStateChanged(true)
-            onRunSinglePairTest()
         }
 
         btnMinimize.setOnClickListener { setMinimized(true) }
@@ -250,10 +236,7 @@ class TimesyncOverlayController(
                     onActiveStateChanged(true)
                 }
                 ChainOutcome.RUNNING -> {
-                    if (telemetry.mode == SessionMode.DRY_RUN_TEST) {
-                        tvStatus.text = telemetry.statusLabel
-                        tvMiniStatus.text = "Skipper • ${telemetry.statusLabel}"
-                    } else if (armedTargetEpochMs == null || telemetry.t2Dispatched > 0) {
+                    if (armedTargetEpochMs == null || telemetry.t2Dispatched > 0) {
                         tvStatus.text = telemetry.statusLabel
                         tvMiniStatus.text = "Skipper • ${telemetry.statusLabel}"
                     }

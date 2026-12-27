@@ -229,7 +229,7 @@ class MainActivity : AppCompatActivity() {
         val interval = etIntervalMs.text.toString().toLongOrNull() ?: return null
         val delay = etT1ToT2DelayMs.text.toString().toLongOrNull() ?: return null
         val correction = etCorrectionMs.text.toString().toLongOrNull() ?: return null
-        if (interval !in 10L..5000L || delay !in 0L..7000L || correction !in 0L..7000L) return null
+        if (interval !in 10L..5000L || delay !in 0L..7000L || correction !in -1000L..1000L) return null
         return com.timesync.engine.WarProfile(name, interval, delay, correction)
     }
 
@@ -277,7 +277,7 @@ class MainActivity : AppCompatActivity() {
         val correction = etCorrectionMs.text.toString().toLongOrNull()
         val delay = etT1ToT2DelayMs.text.toString().toLongOrNull()
         val interval = etIntervalMs.text.toString().toLongOrNull()
-        if (correction == null || correction !in 0L..7000L ||
+        if (correction == null || correction !in -1000L..1000L ||
             delay == null || delay !in 0L..7000L ||
             interval == null || interval !in 10L..5000L
         ) {
@@ -285,9 +285,14 @@ class MainActivity : AppCompatActivity() {
             return false
         }
 
-        store.correctionMs = correction
-        store.t1ToT2DelayMs = delay
-        store.intervalMs = interval
+        val activeProfile = com.timesync.engine.WarProfile(store.activeProfileName, interval, delay, correction)
+        runCatching {
+            store.saveProfile(activeProfile)
+            store.applyProfileToActiveConfig(activeProfile)
+        }.onFailure {
+            Toast.makeText(this, it.message ?: "Gagal menyimpan profil aktif.", Toast.LENGTH_SHORT).show()
+            return false
+        }
         return true
     }
 
@@ -319,9 +324,8 @@ class MainActivity : AppCompatActivity() {
             "Overlay: BELUM AKTIF | Tekan tombol di bawah untuk memberi izin."
         }
         updateSchedulePreview()
-        val biasMs = store.learnedBiasMs
         val ready = TimesyncAccessibilityService.instance?.readinessSummary()
             ?: "Status: NO-LOCK (aktifkan Accessibility Service)"
-        tvReadinessStatus.text = "$ready | Bias:${biasMs}ms"
+        tvReadinessStatus.text = ready
     }
 }
