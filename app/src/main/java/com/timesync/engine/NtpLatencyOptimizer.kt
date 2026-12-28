@@ -78,6 +78,13 @@ class NtpLatencyOptimizer(
 
     fun currentProbe(): NtpProbeResult? = lastProbe
 
+    /** Mark the current clock source as diagnostic-only until a fresh NTP probe succeeds. */
+    @Synchronized
+    fun flagNeedsResample(reason: String) {
+        val probe = lastProbe ?: return
+        lastProbe = probe.copy(needsResample = true, reason = reason)
+    }
+
     fun clearLock() {
         lockedState = null
     }
@@ -92,7 +99,9 @@ class NtpLatencyOptimizer(
         val futures = mutableListOf<java.util.concurrent.Future<Pair<String, Sample?>>>()
         try {
             servers.distinct().forEach { host -> repeat(samplesPerServer.coerceIn(1, 5)) {
-                futures += completion.submit<Pair<String, Sample?>> { host to queryOnce(host) }
+                futures += completion.submit(java.util.concurrent.Callable<Pair<String, Sample?>> {
+                    Pair(host, queryOnce(host))
+                })
             } }
             val deadline = started + 750L
             val collected = mutableMapOf<String, MutableList<Sample>>()
@@ -167,7 +176,7 @@ class NtpLatencyOptimizer(
         val nowElapsed = SystemClock.elapsedRealtime()
         val existing = lastProbe
         val freshState = existing?.state
-        if (existing != null && freshState != null && (nowElapsed - existing.probedAtElapsedMs) <= maxAgeMs) {
+        if (existing != null && !existing.needsResample && freshState != null && (nowElapsed - existing.probedAtElapsedMs) <= maxAgeMs) {
             lockedState = freshState
             return existing
         }

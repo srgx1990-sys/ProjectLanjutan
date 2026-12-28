@@ -186,6 +186,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
                     val discrepancy = serverDateMs - expectedEpoch
                     val note = "source=time.is/id/Jakarta delta_ms=$discrepancy precision=HTTP-Date(1s) action=monitor_only"
                     if (abs(discrepancy) > 1500L) {
+                        // This only invalidates readiness/currentLock; it never adjusts correction or an armed deadline.
                         optimizer.flagNeedsResample("time_is_discrepancy_${discrepancy}ms")
                         Log.w("TimesyncService", "TIMEIS_SANITY $note; NEEDS_RESAMPLE")
                     } else Log.i("TimesyncService", "TIMEIS_SANITY $note")
