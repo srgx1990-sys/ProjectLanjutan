@@ -60,6 +60,9 @@ object TimingBounds {
     fun clampDelayMs(value: Long): Long = value.coerceIn(MIN_DELAY_MS, MAX_DELAY_MS)
     fun clampIntervalMs(value: Long): Long = value.coerceIn(MIN_INTERVAL_MS, MAX_INTERVAL_MS)
     fun clampOrders(value: Int): Int = value.coerceIn(1, MAX_ORDERS)
+
+    fun extremeSlipLimitMs(intervalMs: Long): Long = maxOf(220L, clampIntervalMs(intervalMs) * 2L)
+    fun shouldDispatchT2Slip(slipMs: Long, intervalMs: Long): Boolean = slipMs <= extremeSlipLimitMs(intervalMs)
 }
 
 data class ScreenCoordinates(val x: Float, val y: Float)
@@ -120,7 +123,9 @@ data class LockedClockState(
     val lockedAtElapsedMs: Long,
     val rttMs: Long,
     val spreadMs: Long,
-    val jitterMs: Double
+    val jitterMs: Double,
+    val quorumHosts: String = bestServer,
+    val probeDurationMs: Long = 0L
 ) {
     fun syncedEpochNow(nowElapsedMs: Long): Long =
         lockedWallEpochMs + lockedOffsetMs + (nowElapsedMs - lockedAtElapsedMs)

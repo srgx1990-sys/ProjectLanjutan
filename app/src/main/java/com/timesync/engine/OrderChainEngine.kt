@@ -50,6 +50,20 @@ class OrderChainEngine(
     @Volatile private var autoDetectOsLimits: Boolean = true
     @Volatile private var consecutiveOsRejects: Int = 0
     @Volatile private var lastErrorFeedback: String? = null
+    private var t1TargetEpochMs: Long = 0L
+    private var t1ScheduledElapsedMs: Long = 0L
+    private var t1DispatchedElapsedMs: Long = 0L
+    private var t1DoneElapsedMs: Long = 0L
+    private var sessionCorrectionMs: Long = 0L
+    private var sessionNtpOffsetMs: Long = 0L
+    private var sessionQuorumHosts: String = ""
+    private var sessionProbeMs: Long = 0L
+    private var t2AnchorGapMs: Long? = null
+    private var t2DriftSamples = mutableListOf<Long>()
+    private var t2FirstAcceptedElapsedMs: Long? = null
+    private var t2LastAcceptedElapsedMs: Long? = null
+    private var skippedLate = 0
+    private var skippedInFlight = 0
     @Volatile private var listener: ((SequenceTelemetry) -> Unit)? = null
     fun setListener(cb: ((SequenceTelemetry) -> Unit)?) {
         listener = cb
@@ -146,6 +160,10 @@ class OrderChainEngine(
         t1Dispatched.set(0); t1Completed.set(0); t1Cancelled.set(0)
         t2Dispatched.set(0); t2Completed.set(0); t2Cancelled.set(0)
         droppedTicks.set(0)
+        t2DriftSamples.clear(); t2FirstAcceptedElapsedMs = null; t2LastAcceptedElapsedMs = null
+        skippedLate = 0; skippedInFlight = 0
+        t1TargetEpochMs = 0L; t1ScheduledElapsedMs = 0L; t1DispatchedElapsedMs = 0L; t1DoneElapsedMs = 0L
+        t2AnchorGapMs = null
         consecutiveOsRejects = 0
         lastErrorFeedback = null
         currentT2Slot = -1
@@ -258,12 +276,18 @@ class OrderChainEngine(
         val nowElapsed = SystemClock.elapsedRealtime()
         val correctionMs = TimingBounds.clampCorrectionMs(config.t1CorrectionMs)
         val t1ScheduledElapsed = clock.elapsedDeadlineMs(targetEpochMs, correctionMs)
+        t1TargetEpochMs = targetEpochMs
+        t1ScheduledElapsedMs = t1ScheduledElapsed
+        sessionCorrectionMs = correctionMs
+        sessionNtpOffsetMs = clock.lockedOffsetMs
+        sessionQuorumHosts = clock.quorumHosts
+        sessionProbeMs = clock.probeDurationMs
         val t2StartScheduledElapsed = t1ScheduledElapsed + TimingBounds.clampDelayMs(config.t1ToT2DelayMs)
         val startDelayMs = (t1ScheduledElapsed - nowElapsed).coerceAtLeast(0L)
 
         eventLog.record(
             "WAR_ARM",
-            "wait=${startDelayMs}ms target=${targetEpochMs} correction=${correctionMs}ms t1Elapsed=${t1ScheduledElapsed} t2AnchorElapsed=${t2StartScheduledElapsed} int=${activeIntervalMs}ms jeda=${config.t1ToT2DelayMs}ms max=${activeMaxOrders}"
+            "wait=${startDelayMs}ms target=${targetEpochMs} correction=${correctionMs}ms t1Elapsed=${t1ScheduledElapsed} t2AnchorElapsed=${t2StartScheduledElapsed} int=${activeIntervalMs}ms jeda=${config.t1ToT2DelayMs}ms max=${activeMaxOrders} clock=elapsedRealtime quorum_hosts=$sessionQuorumHosts probe_ms=$sessionProbeMs ntpOffMs=$sessionNtpOffsetMs"
         )
         listener?.invoke(snapshot(running = true))
 
@@ -275,6 +299,7 @@ class OrderChainEngine(
                 inFlight = t1InFlight,
                 onAccepted = { t1DispatchedElapsed ->
                     if (!isTokenActive(token, SessionMode.SCHEDULED_WAR)) return@dispatchTap
+                    this.t1DispatchedElapsedMs = t1DispatchedElapsed
                     t1Dispatched.set(1)
                     phase = ChainPhase.T1_DISP
                     listener?.invoke(snapshot(running = true))
@@ -286,7 +311,7 @@ class OrderChainEngine(
                     }
                     val actualEpoch = clock.syncedEpochNow(t1DispatchedElapsed)
                     val deltaMs = actualEpoch - targetEpochMs
-                    eventLog.record("T1_OK", "dispatched delta=${deltaMs}ms")
+                    eventLog.record("T1_OK", "targetEpoch=$t1TargetEpochMs schedElapsed=$t1ScheduledElapsedMs dispElapsed=$t1DispatchedElapsedMs doneElapsed=$t1DoneElapsedMs corrMs=$sessionCorrectionMs ntpOffMs=$sessionNtpOffsetMs quorum_hosts=$sessionQuorumHosts probe_ms=$sessionProbeMs delta=${deltaMs}ms")
                     listener?.invoke(snapshot(running = true))
                 },
                 onFinished = { completed ->
@@ -299,6 +324,8 @@ class OrderChainEngine(
                     }
 
                     t1Completed.incrementAndGet()
+                    t1DoneElapsedMs = SystemClock.elapsedRealtime()
+                    eventLog.record("T1_DONE", "doneElapsed=$t1DoneElapsedMs targetEpoch=$t1TargetEpochMs schedElapsed=$t1ScheduledElapsedMs dispElapsed=$t1DispatchedElapsedMs corrMs=$sessionCorrectionMs ntpOffMs=$sessionNtpOffsetMs quorum_hosts=$sessionQuorumHosts probe_ms=$sessionProbeMs")
                     consecutiveOsRejects = 0
                     eventLog.record("T1_GESTURE", "completed; T2 remains on absolute scheduled anchor")
                     listener?.invoke(snapshot(running = true))
@@ -347,7 +374,12 @@ class OrderChainEngine(
             t2BurstActive = false
             activeMode = SessionMode.NONE
             running = false
-            eventLog.record("T2_BURST_DONE", "slots=$slotLimit dispatched=${t2Dispatched.get()}")
+            val drifts = t2DriftSamples.toList()
+            val driftMin = drifts.minOrNull() ?: 0L
+            val driftAvg = if (drifts.isEmpty()) 0L else drifts.average().toLong()
+            val driftMax = drifts.maxOrNull() ?: 0L
+            val span = if (drifts.size < 2) 0L else ((t2LastAcceptedElapsedMs ?: 0L) - (t2FirstAcceptedElapsedMs ?: 0L)).coerceAtLeast(0L)
+            eventLog.record("T2_BURST_DONE", "slots=$slotLimit dispatched=${t2Dispatched.get()} skipped_late=$skippedLate skipped_inflight=$skippedInFlight drift_min=$driftMin drift_avg=$driftAvg drift_max=$driftMax span_ms=$span")
             listener?.invoke(snapshot(running = false))
         }
 
@@ -365,22 +397,32 @@ class OrderChainEngine(
             listener?.invoke(snapshot(running = true))
             val expected = startElapsed + (currentSlot.toLong() * burstIntervalMs)
             val slip = SystemClock.elapsedRealtime() - expected
-            if (t1InFlight.get()) {
-                droppedTicks.incrementAndGet()
-                eventLog.record("T2_SKIP", "slot=${currentSlot} reason=t1_gesture_in_flight anchor=${expected}")
-            } else if (slip > config.dropLateTickThresholdMs) {
-                droppedTicks.incrementAndGet()
-                eventLog.record("T2_SKIP", "slot=${currentSlot} reason=late_tick slip=${slip}ms anchor=${expected}")
+            val extremeSlipMs = TimingBounds.extremeSlipLimitMs(burstIntervalMs)
+            if (currentSlot == 0 && t1InFlight.get()) {
+                eventLog.record("T2_ANOMALY", "slot=0 reason=t1_gesture_in_flight action=dispatch_independent_anchor")
+            }
+            if (!TimingBounds.shouldDispatchT2Slip(slip, burstIntervalMs)) {
+                droppedTicks.incrementAndGet(); skippedLate++
+                eventLog.record("T2_SKIP", "slot=${currentSlot} reason=extreme_late slip=${slip}ms limit=${extremeSlipMs}ms anchor=${expected}")
             } else {
                 dispatchTap(
                     point = t2Point,
                     inFlight = t2InFlight,
                     onAccepted = {
-                        if (!isTokenActive(token, SessionMode.SCHEDULED_WAR)) return@dispatchTap
+                        if (!isTokenActive(token, SessionMode.SCHEDULED_WAR) || outcome == ChainOutcome.TEMBUS) return@dispatchTap
                         val acceptedElapsed = SystemClock.elapsedRealtime()
                         val t2DriftMs = acceptedElapsed - expected
+                        t2DriftSamples.add(t2DriftMs)
+                        if (t2FirstAcceptedElapsedMs == null) t2FirstAcceptedElapsedMs = acceptedElapsed
+                        t2LastAcceptedElapsedMs = acceptedElapsed
+                        if (currentSlot == 0) {
+                            t2AnchorGapMs = acceptedElapsed - t1DispatchedElapsedMs
+                            val expectedDelay = startElapsed - t1ScheduledElapsedMs
+                            val dev = (t2AnchorGapMs ?: 0L) - expectedDelay
+                            eventLog.record("T2_ANCHOR", "anchor_gap_ms=${t2AnchorGapMs} dev_ms=${dev} expected_delay_ms=${expectedDelay}")
+                        }
                         val orderNum = t2Dispatched.incrementAndGet()
-                        eventLog.record("T2_OK", "order=${orderNum} slot=${currentSlot} drift=${t2DriftMs}ms")
+                        eventLog.record("T2_OK", "order=${orderNum} slot=${currentSlot} drift=${t2DriftMs}ms anchor_gap_ms=${t2AnchorGapMs ?: -1L}")
                         listener?.invoke(snapshot(running = true))
                     },
                     onFinished = { completed ->
@@ -401,7 +443,7 @@ class OrderChainEngine(
                         listener?.invoke(snapshot(running = isTokenActive(token, SessionMode.SCHEDULED_WAR)))
                     },
                     onBusy = {
-                        droppedTicks.incrementAndGet()
+                        droppedTicks.incrementAndGet(); skippedInFlight++
                         eventLog.record("T2_SKIP", "slot=${currentSlot} reason=t2_gesture_in_flight anchor=${expected}")
                     }
                 )
@@ -461,7 +503,8 @@ class OrderChainEngine(
         }
 
         val path = Path().apply { moveTo(point.x, point.y) }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, activeTapDurationMs.coerceAtLeast(1L))
+        val safeDuration = activeTapDurationMs.coerceAtMost(75L).coerceAtMost((activeIntervalMs * 0.6).toLong().coerceAtLeast(1L))
+        val stroke = GestureDescription.StrokeDescription(path, 0L, safeDuration)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         val dispatchedElapsed = SystemClock.elapsedRealtime()
 

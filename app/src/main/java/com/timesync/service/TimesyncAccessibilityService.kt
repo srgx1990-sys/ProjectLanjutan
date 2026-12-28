@@ -31,6 +31,9 @@ import com.timesync.engine.TimingBounds
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.math.abs
 
 class TimesyncAccessibilityService : AccessibilityService() {
 
@@ -50,6 +53,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ntpExecutor = Executors.newSingleThreadExecutor()
+    private val sanityExecutor = Executors.newSingleThreadExecutor()
 
     private lateinit var windowManager: WindowManager
     private lateinit var store: TimesyncConfigStore
@@ -105,7 +109,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val lock = optimizer.currentLock()
         val readiness = optimizer.readinessBadge()
         val header = buildString {
-            append("Timesync Report | Status=$readiness")
+            append("Timesync Report | GeneratedEpochMs=${System.currentTimeMillis()} | Status=$readiness")
             if (lock != null) {
                 append(" | srv=${lock.bestServer} off=${lock.lockedOffsetMs}ms rtt=${lock.rttMs}ms spread=${lock.spreadMs}ms")
             }
@@ -115,17 +119,18 @@ class TimesyncAccessibilityService : AccessibilityService() {
     }
 
     fun readinessSummary(): String {
-        val lock = optimizer.currentLock() ?: return "Status: NO-LOCK (tekan Launch untuk lock NTP)"
+        val lock = optimizer.currentLock() ?: return "Status: ${optimizer.readinessBadge()} (tekan Launch untuk lock NTP)"
         val badge = optimizer.readinessBadge()
         return "Status: $badge | ${lock.bestServer} off=${lock.lockedOffsetMs}ms rtt=${lock.rttMs}ms"
     }
 
     fun probeBestNtp(onComplete: ((String) -> Unit)? = null) {
         ntpExecutor.execute {
-            val result = optimizer.probeBestCandidate(rounds = 2)
+            val result = optimizer.probeBestCandidate(rounds = 1)
             val summary = result.toOneLineSummary()
             store.lastProbeSummary = summary
-            engine.eventLog.record("NTP_PROBE", summary)
+            engine.eventLog.record("NTP_PROBE", "$summary | probe_ms=${result.probeMs} quorum_hosts=${result.quorumHosts.joinToString(",")} reason=${result.reason}")
+            if (result.valid) runTimeIsSanityCheck(result.offsetMs)
             mainHandler.post {
                 barController?.setFeedbackMessage(summary)
                 onComplete?.invoke(summary)
@@ -150,14 +155,46 @@ class TimesyncAccessibilityService : AccessibilityService() {
             Log.i("TimesyncService", "NTP locked on launch: $summary")
             val st = result.state
             val detail = if (st != null) {
-                "$summary | srv=${st.bestServer} at=${st.lockedAtElapsedMs}"
+                "$summary | srv=${st.bestServer} at=${st.lockedAtElapsedMs} probe_ms=${result.probeMs} quorum_hosts=${result.quorumHosts.joinToString(",")} "
             } else summary
             Log.i("TimesyncService", "NTP_LOCK $detail")
             engine.eventLog.record("NTP_LOCK", detail)
+            if (result.valid) runTimeIsSanityCheck(result.offsetMs)
             mainHandler.post {
                 barController?.updateLockIdleLabel()
                 barController?.setFeedbackMessage(summary)
                 onLockComplete?.invoke(summary)
+            }
+        }
+    }
+
+    /** External wall-clock comparison is diagnostic only; it never changes the locked offset or an armed deadline. */
+    private fun runTimeIsSanityCheck(ntpOffsetMs: Long) {
+        sanityExecutor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("https://time.is/id/Jakarta").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "HEAD"
+                    connectTimeout = 500
+                    readTimeout = 500
+                    instanceFollowRedirects = true
+                }
+                connection.responseCode
+                val serverDateMs = connection.getHeaderFieldDate("Date", 0L)
+                if (serverDateMs > 0L) {
+                    val expectedEpoch = System.currentTimeMillis() + ntpOffsetMs
+                    val discrepancy = serverDateMs - expectedEpoch
+                    val note = "source=time.is/id/Jakarta delta_ms=$discrepancy precision=HTTP-Date(1s) action=monitor_only"
+                    if (abs(discrepancy) > 1500L) {
+                        optimizer.flagNeedsResample("time_is_discrepancy_${discrepancy}ms")
+                        Log.w("TimesyncService", "TIMEIS_SANITY $note; NEEDS_RESAMPLE")
+                    } else Log.i("TimesyncService", "TIMEIS_SANITY $note")
+                    if (::engine.isInitialized) engine.eventLog.record("TIMEIS_SANITY", note)
+                }
+            } catch (e: Exception) {
+                Log.d("TimesyncService", "TIMEIS_SANITY unavailable: ${e.javaClass.simpleName}")
+            } finally {
+                connection?.disconnect()
             }
         }
     }
@@ -547,6 +584,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         if (::engine.isInitialized) engine.stop()
         detachOverlays()
         ntpExecutor.shutdownNow()
+        sanityExecutor.shutdownNow()
         super.onDestroy()
     }
 }

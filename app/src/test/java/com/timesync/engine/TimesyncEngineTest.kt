@@ -142,4 +142,33 @@ class TimesyncEngineTest {
         assertEquals(false, NtpQualityPolicy.isAcceptable(0, 0, 0L, 0L))
     }
 
+    @Test
+    fun negative_correction_minus_150ms_moves_t1_earlier_once() {
+        val lock = LockedClockState("time.cloudflare.com", 1_800_000_000_000L, 0L, 900_000L, 12L, 2L, 0.5)
+        val target = lock.lockedWallEpochMs + 10_000L
+        assertEquals(909_850L, lock.elapsedDeadlineMs(target, -150L))
+        assertEquals(910_000L, lock.elapsedDeadlineMs(target, 0L))
+    }
+
+    @Test
+    fun t2_slip_tolerance_dispatches_light_and_moderate_slips() {
+        val interval = 100L
+        listOf(30L, 55L, 110L, 220L).forEach { slip ->
+            assertEquals(true, TimingBounds.shouldDispatchT2Slip(slip, interval))
+        }
+        assertEquals(false, TimingBounds.shouldDispatchT2Slip(221L, interval))
+    }
+
+    @Test
+    fun ntp_offset_spike_requires_resample_and_outlier_is_rejected() {
+        assertEquals(true, NtpQualityPolicy.isOffsetJump(40L, 700L))
+        assertEquals(false, NtpQualityPolicy.isOffsetJump(40L, 500L))
+        assertEquals(listOf(100L, 101L, 99L), NtpQualityPolicy.filterOffsetOutliers(listOf(100L, 101L, 99L, 900L)))
+    }
+
+    @Test
+    fun partial_ntp_host_timeout_cannot_form_three_host_quorum() {
+        assertEquals(false, NtpQualityPolicy.isAcceptable(2, 3, 12L, 25L))
+    }
+
 }
