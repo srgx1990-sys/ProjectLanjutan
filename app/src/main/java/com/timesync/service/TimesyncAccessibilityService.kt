@@ -65,27 +65,12 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private var barController: TimesyncOverlayController? = null
 
     private var intervalInputView: View? = null
-    private var clockView: TextView? = null
     private var marker1View: View? = null
     private var marker2View: View? = null
 
     @Volatile private var t1Norm = NormalizedPoint(0.5f, 0.85f)
     @Volatile private var t2Norm = NormalizedPoint(0.5f, 0.90f)
     @Volatile private var markersHiddenForExecution: Boolean = false
-
-    private val clockRunnable = object : Runnable {
-        override fun run() {
-            val lock = optimizer.currentLock()
-            val epochNow = lock?.syncedEpochNow(SystemClock.elapsedRealtime()) ?: System.currentTimeMillis()
-            val cal = Calendar.getInstance().apply { timeInMillis = epochNow }
-            val h = cal.get(Calendar.HOUR_OF_DAY)
-            val m = cal.get(Calendar.MINUTE)
-            val s = cal.get(Calendar.SECOND)
-            val centi = (cal.get(Calendar.MILLISECOND) / 10)
-            clockView?.text = String.format(Locale.US, "%02d:%02d:%02d.%02d", h, m, s, centi)
-            mainHandler.postDelayed(this, 100L)
-        }
-    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -144,7 +129,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
         detachOverlays()
         markersHiddenForExecution = false
         attachOverlays()
-        mainHandler.post(clockRunnable)
         barController?.updateLockIdleLabel()
 
         ntpExecutor.execute {
@@ -214,7 +198,8 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private fun overlayFlags(): Int =
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
 
     private fun markerSizePx(view: View): Int {
         val fallback = (72f * resources.displayMetrics.density).toInt()
@@ -243,9 +228,14 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
         if (barView == null) {
             val view = inflater.inflate(R.layout.overlay_timesync, null)
+            val maxWidth = (resources.displayMetrics.widthPixels - (24f * resources.displayMetrics.density).toInt()).coerceAtLeast(1)
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec((38f * resources.displayMetrics.density).toInt(), View.MeasureSpec.AT_MOST)
+            )
             val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
+                view.measuredWidth.coerceAtLeast(1),
+                view.measuredHeight.coerceAtLeast((38f * resources.displayMetrics.density).toInt()),
                 overlayType(),
                 overlayFlags(),
                 PixelFormat.TRANSLUCENT
@@ -309,27 +299,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
             windowManager.addView(view, params)
             barView = view
             barParams = params
-        }
-
-        if (clockView == null) {
-            val tv = inflater.inflate(R.layout.overlay_clock_badge, null) as TextView
-            val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                overlayType(),
-                overlayFlags(),
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.TOP or Gravity.END
-                val dm = resources.displayMetrics
-                val safeMarginX = (16f * dm.density).toInt()
-                val safeTopY = (68f * dm.density).toInt()
-                x = safeMarginX.coerceAtMost((dm.widthPixels / 4).coerceAtLeast(16))
-                y = safeTopY.coerceAtMost((dm.heightPixels / 3).coerceAtLeast(64))
-            }
-            attachDraggable(tv, params)
-            windowManager.addView(tv, params)
-            clockView = tv
         }
 
         if (marker1View == null) {
@@ -485,10 +454,9 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     private fun detachOverlays() {
         dismissIntervalInputOverlay()
-        mainHandler.removeCallbacks(clockRunnable)
         barController?.release()
         barController = null
-        listOfNotNull(barView, intervalInputView, clockView, marker1View, marker2View).forEach { v ->
+        listOfNotNull(barView, intervalInputView, marker1View, marker2View).forEach { v ->
             try {
                 windowManager.removeView(v)
             } catch (_: Exception) {
@@ -496,7 +464,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
         }
         barView = null
         intervalInputView = null
-        clockView = null
         marker1View = null
         marker2View = null
     }
