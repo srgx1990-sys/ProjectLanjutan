@@ -326,8 +326,7 @@ class TimesyncOverlayController(
         if (curtainHidden) return
         barCapsule.visibility = if (minimize) View.GONE else View.VISIBLE
         barMinimized.visibility = if (minimize) View.VISIBLE else View.GONE
-        if (!minimize) refreshVisibleTelemetry()
-        else refreshVisibleTelemetry()
+        refreshVisibleTelemetry()
     }
 
     fun updateLockIdleLabel() {
