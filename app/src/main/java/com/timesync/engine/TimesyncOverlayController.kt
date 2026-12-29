@@ -56,12 +56,37 @@ class TimesyncOverlayController(
         renderTelemetry(telemetry)
     }
 
+    // Clock and countdown ticker are independent of capsule/minimized/curtain visibility.
+    // They keep updating the same attached view instances while those views are hidden.
     private val clockRunnable = object : Runnable {
         override fun run() {
             updateClock(optimizer.currentLock()?.syncedEpochNow(SystemClock.elapsedRealtime())
                 ?: System.currentTimeMillis())
+            renderCountdownTick()
             mainHandler.postDelayed(this, 50L)
         }
+    }
+
+    private fun renderCountdownTick() {
+        val telemetry = latestTelemetry ?: return
+        if (telemetry.phase != ChainPhase.ARMED) return
+        val target = armedTargetEpochMs ?: return
+        val lock = optimizer.currentLock() ?: return
+        val remainingMs = (target - lock.syncedEpochNow(SystemClock.elapsedRealtime())).coerceAtLeast(0L)
+        val seconds = remainingMs / 1000L
+        val millis = remainingMs % 1000L
+        tvStatus.text = if (remainingMs > 0L) String.format(Locale.US, "-%d.%03ds", seconds, millis) else "ARMED"
+        tvMiniStatus.text = if (remainingMs > 0L) {
+            String.format(Locale.US, "Skipper • ARMED • -%02d:%02d.%03d", seconds / 60L, seconds % 60L, millis)
+        } else "Skipper • ARMED"
+    }
+
+    private fun refreshVisibleTelemetry() {
+        val telemetry = latestTelemetry ?: return
+        setStatusText(formatStatusLabel(telemetry))
+        if (telemetry.phase == ChainPhase.ARMED) renderCountdownTick()
+        updateClock(optimizer.currentLock()?.syncedEpochNow(SystemClock.elapsedRealtime())
+            ?: System.currentTimeMillis())
     }
 
     private fun setStatusText(label: String) {
@@ -70,15 +95,7 @@ class TimesyncOverlayController(
     }
 
     private fun formatStatusLabel(telemetry: SequenceTelemetry): String = when (telemetry.phase) {
-        ChainPhase.ARMED -> {
-            val target = armedTargetEpochMs
-            val lock = optimizer.currentLock()
-            if (target != null && lock != null) {
-                val remainingMs = target - lock.syncedEpochNow(SystemClock.elapsedRealtime())
-                if (remainingMs > 0L) String.format(Locale.US, "ARMED • -%ds.%03d", remainingMs / 1000L, remainingMs % 1000L)
-                else "ARMED"
-            } else "ARMED"
-        }
+        ChainPhase.ARMED -> "ARMED"
         ChainPhase.T1_DISP -> "T1_DISP"
         ChainPhase.JEDA -> "JEDA"
         ChainPhase.T2_BURST -> if (telemetry.mode == SessionMode.SCHEDULED_WAR) {
@@ -301,6 +318,7 @@ class TimesyncOverlayController(
         curtainHitZone.visibility = View.GONE
         barCapsule.visibility = View.VISIBLE
         barMinimized.visibility = View.GONE
+        refreshVisibleTelemetry()
         root.requestLayout()
     }
 
@@ -308,6 +326,8 @@ class TimesyncOverlayController(
         if (curtainHidden) return
         barCapsule.visibility = if (minimize) View.GONE else View.VISIBLE
         barMinimized.visibility = if (minimize) View.VISIBLE else View.GONE
+        if (!minimize) refreshVisibleTelemetry()
+        else refreshVisibleTelemetry()
     }
 
     fun updateLockIdleLabel() {
