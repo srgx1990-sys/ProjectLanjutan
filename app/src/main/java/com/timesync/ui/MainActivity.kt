@@ -17,6 +17,9 @@ import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import com.timesync.R
 import com.timesync.engine.TimesyncConfigStore
 import com.timesync.service.TimesyncAccessibilityService
@@ -39,7 +42,31 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        @Suppress("DEPRECATION")
+        run {
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        }
         setContentView(R.layout.activity_main)
+        val root = findViewById<View>(R.id.mainScroll)
+        val baseLeft = root.paddingLeft
+        val baseTop = root.paddingTop
+        val baseRight = root.paddingRight
+        val baseBottom = root.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val safe = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.setPadding(
+                baseLeft + safe.left,
+                baseTop + safe.top,
+                baseRight + safe.right,
+                baseBottom + safe.bottom
+            )
+            insets
+        }
+        ViewCompat.requestApplyInsets(root)
 
         store = TimesyncConfigStore(this)
         tvPermissionStatus = findViewById(R.id.tvPermissionStatus)
@@ -319,13 +346,19 @@ class MainActivity : AppCompatActivity() {
             Settings.canDrawOverlays(this)
         } else true
         tvPermissionStatus.text = if (overlayOk) {
-            "Overlay: AKTIF | Probe dulu (opsional), lalu Launch untuk lock NTP final."
+            "OVERLAY ON"
         } else {
-            "Overlay: BELUM AKTIF | Tekan tombol di bawah untuk memberi izin."
+            "OVERLAY OFF"
         }
         updateSchedulePreview()
         val ready = TimesyncAccessibilityService.instance?.readinessSummary()
             ?: "Status: NO-LOCK (aktifkan Accessibility Service)"
         tvReadinessStatus.text = ready
+        tvReadinessStatus.maxLines = 1
+        tvReadinessStatus.ellipsize = android.text.TextUtils.TruncateAt.END
+        tvPermissionStatus.maxLines = 1
+        tvPermissionStatus.ellipsize = android.text.TextUtils.TruncateAt.END
+        tvNtpTelemetry.maxLines = 1
+        tvNtpTelemetry.ellipsize = android.text.TextUtils.TruncateAt.END
     }
 }
