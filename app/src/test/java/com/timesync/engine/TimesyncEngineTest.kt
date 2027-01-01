@@ -30,12 +30,58 @@ class TimesyncEngineTest {
     }
 
     @Test
+    fun correction_shifts_ntp_locked_target_in_requested_direction() {
+        val lock = LockedClockState(
+            bestServer = "time.google.com",
+            lockedWallEpochMs = 1_797_650_000_000L,
+            lockedOffsetMs = 120L,
+            lockedAtElapsedMs = 50_000_000L,
+            rttMs = 18L,
+            spreadMs = 4L,
+            jitterMs = 1.1
+        )
+        val nowElapsed = 50_000_000L
+        val target = lock.syncedEpochNow(nowElapsed) + 5000L
+
+        assertEquals(5000L, lock.startDelayMs(target, nowElapsed, 0L))
+        assertEquals(5250L, lock.startDelayMs(target, nowElapsed, 250L))
+        assertEquals(4750L, lock.startDelayMs(target, nowElapsed, -250L))
+    }
+
+    @Test
+    fun t1_and_t2_deadlines_share_one_ntp_locked_elapsed_clock() {
+        val lock = LockedClockState(
+            bestServer = "time.google.com",
+            lockedWallEpochMs = 1_800_000_000_000L,
+            lockedOffsetMs = 125L,
+            lockedAtElapsedMs = 900_000L,
+            rttMs = 12L,
+            spreadMs = 2L,
+            jitterMs = 0.5
+        )
+        val ntpTarget = lock.lockedWallEpochMs + lock.lockedOffsetMs + 10_000L
+        val t1 = lock.elapsedDeadlineMs(ntpTarget, 250L)
+        val t2Start = t1 + 400L
+        val interval = 115L
+
+        assertEquals(910_250L, t1)
+        assertEquals(910_650L, t2Start)
+        assertEquals(910_650L, t2Start + 0L * interval)
+        assertEquals(910_765L, t2Start + 1L * interval)
+        assertEquals(918_585L, t2Start + 69L * interval)
+    }
+
+    @Test
     fun bounds_clamp_out_of_range_values() {
         assertEquals(0L, TimingBounds.clampDelayMs(-500L))
         assertEquals(5000L, TimingBounds.clampDelayMs(5000L))
         assertEquals(10L, TimingBounds.clampIntervalMs(1L))
         assertEquals(5000L, TimingBounds.clampIntervalMs(99999L))
-        assertEquals(30, TimingBounds.clampOrders(99))
+        assertEquals(70, TimingBounds.clampOrders(99))
+        assertEquals(30, TimingBounds.DEFAULT_MAX_ORDERS)
+        assertEquals(-1000L, TimingBounds.clampCorrectionMs(-5000L))
+        assertEquals(1000L, TimingBounds.clampCorrectionMs(5000L))
+        assertEquals(-250L, TimingBounds.clampCorrectionMs(-250L))
     }
 
     @Test
@@ -94,6 +140,35 @@ class TimesyncEngineTest {
         assertEquals(false, NtpQualityPolicy.isAcceptable(3, 3, 251L, 20L))
         assertEquals(false, NtpQualityPolicy.isAcceptable(3, 3, 20L, 251L))
         assertEquals(false, NtpQualityPolicy.isAcceptable(0, 0, 0L, 0L))
+    }
+
+    @Test
+    fun negative_correction_minus_150ms_moves_t1_earlier_once() {
+        val lock = LockedClockState("time.cloudflare.com", 1_800_000_000_000L, 0L, 900_000L, 12L, 2L, 0.5)
+        val target = lock.lockedWallEpochMs + 10_000L
+        assertEquals(909_850L, lock.elapsedDeadlineMs(target, -150L))
+        assertEquals(910_000L, lock.elapsedDeadlineMs(target, 0L))
+    }
+
+    @Test
+    fun t2_slip_tolerance_dispatches_light_and_moderate_slips() {
+        val interval = 100L
+        listOf(30L, 55L, 110L, 220L).forEach { slip ->
+            assertEquals(true, TimingBounds.shouldDispatchT2Slip(slip, interval))
+        }
+        assertEquals(false, TimingBounds.shouldDispatchT2Slip(221L, interval))
+    }
+
+    @Test
+    fun ntp_offset_spike_requires_resample_and_outlier_is_rejected() {
+        assertEquals(true, NtpQualityPolicy.isOffsetJump(40L, 700L))
+        assertEquals(false, NtpQualityPolicy.isOffsetJump(40L, 500L))
+        assertEquals(listOf(100L, 101L, 99L), NtpQualityPolicy.filterOffsetOutliers(listOf(100L, 101L, 99L, 900L)))
+    }
+
+    @Test
+    fun partial_ntp_host_timeout_cannot_form_three_host_quorum() {
+        assertEquals(false, NtpQualityPolicy.isAcceptable(2, 3, 12L, 25L))
     }
 
 }

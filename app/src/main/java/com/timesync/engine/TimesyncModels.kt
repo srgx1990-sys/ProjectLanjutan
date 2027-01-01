@@ -25,7 +25,6 @@ object ScheduleTimeParser {
 enum class SessionMode {
     NONE,
     SCHEDULED_WAR,
-    DRY_RUN_TEST,
     CONTINUOUS_SPAM
 }
 
@@ -38,25 +37,32 @@ enum class ChainOutcome {
     STOPPED
 }
 
+enum class ChainPhase {
+    IDLE, ARMED, T1_DISP, JEDA, T2_BURST, TEMBUS, STOP, DONE
+}
+
 object TimingBounds {
     const val MIN_DELAY_MS = 0L
-    const val MAX_DELAY_MS = 5000L
+    const val MAX_DELAY_MS = 7000L
     const val MIN_INTERVAL_MS = 10L
     const val MAX_INTERVAL_MS = 5000L
-    const val MAX_ORDERS = 30
+    const val DEFAULT_MAX_ORDERS = 30
+    const val MAX_ORDERS = 70
+    const val MIN_T1_CORRECTION_MS = -1000L
+    const val MAX_T1_CORRECTION_MS = 1000L
 
     const val OS_SAFE_TAP_STEP_MS = 5L
     const val OS_MAX_TAP_DURATION_MS = 60L
     const val OS_SAFE_INTERVAL_STEP_MS = 10L
     const val OS_MAX_INTERVAL_MS = 250L
-    const val MIN_LEARNED_BIAS_MS = -500L
-    const val MAX_LEARNED_BIAS_MS = 500L
-
-    fun clampLearnedBiasMs(value: Long): Long = value.coerceIn(MIN_LEARNED_BIAS_MS, MAX_LEARNED_BIAS_MS)
+    fun clampCorrectionMs(value: Long): Long = value.coerceIn(MIN_T1_CORRECTION_MS, MAX_T1_CORRECTION_MS)
 
     fun clampDelayMs(value: Long): Long = value.coerceIn(MIN_DELAY_MS, MAX_DELAY_MS)
     fun clampIntervalMs(value: Long): Long = value.coerceIn(MIN_INTERVAL_MS, MAX_INTERVAL_MS)
     fun clampOrders(value: Int): Int = value.coerceIn(1, MAX_ORDERS)
+
+    fun extremeSlipLimitMs(intervalMs: Long): Long = maxOf(220L, clampIntervalMs(intervalMs) * 2L)
+    fun shouldDispatchT2Slip(slipMs: Long, intervalMs: Long): Boolean = slipMs <= extremeSlipLimitMs(intervalMs)
 }
 
 data class ScreenCoordinates(val x: Float, val y: Float)
@@ -117,21 +123,28 @@ data class LockedClockState(
     val lockedAtElapsedMs: Long,
     val rttMs: Long,
     val spreadMs: Long,
-    val jitterMs: Double
+    val jitterMs: Double,
+    val quorumHosts: String = bestServer,
+    val probeDurationMs: Long = 0L
 ) {
     fun syncedEpochNow(nowElapsedMs: Long): Long =
         lockedWallEpochMs + lockedOffsetMs + (nowElapsedMs - lockedAtElapsedMs)
+
+    /** Maps an NTP-locked wall-clock target onto the same elapsed-realtime axis. */
+    fun elapsedDeadlineMs(targetEpochMs: Long, correctionMs: Long = 0L): Long {
+        val correctedTarget = targetEpochMs + TimingBounds.clampCorrectionMs(correctionMs)
+        val lockedEpoch = lockedWallEpochMs + lockedOffsetMs
+        return lockedAtElapsedMs + (correctedTarget - lockedEpoch)
+    }
 
     fun startDelayMs(
         targetEpochMs: Long,
         nowElapsedMs: Long,
         userCorrectionMs: Long = 0L,
-        learnedBiasMs: Long = 0L
     ): Long {
-        val corr = TimingBounds.clampDelayMs(userCorrectionMs)
-        val bias = TimingBounds.clampLearnedBiasMs(learnedBiasMs)
-        val effectiveTarget = targetEpochMs - corr - bias
-        return (effectiveTarget - syncedEpochNow(nowElapsedMs)).coerceAtLeast(0L)
+        val correction = TimingBounds.clampCorrectionMs(userCorrectionMs)
+        val correctedTarget = targetEpochMs + correction
+        return (correctedTarget - syncedEpochNow(nowElapsedMs)).coerceAtLeast(0L)
     }
 }
 
@@ -145,7 +158,7 @@ data class ServerReport(
 )
 
 data class OrderSequenceConfig(
-    val maxOrders: Int = TimingBounds.MAX_ORDERS,
+    val maxOrders: Int = TimingBounds.DEFAULT_MAX_ORDERS,
     val intervalMs: Long = 115L,
     val t1CorrectionMs: Long = 0L,
     val t1ToT2DelayMs: Long = 0L,
@@ -169,5 +182,7 @@ data class SequenceTelemetry(
     val intervalMs: Long,
     val tapDurationMs: Long,
     val lastErrorFeedback: String? = null,
-    val isRunning: Boolean
+    val isRunning: Boolean,
+    val phase: ChainPhase = ChainPhase.IDLE,
+    val t2Slot: Int = -1
 )
