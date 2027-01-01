@@ -549,7 +549,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         instance = null
-        if (::engine.isInitialized) engine.stop()
+        if (::engine.isInitialized) engine.shutdown()
         detachOverlays()
         ntpExecutor.shutdownNow()
         sanityExecutor.shutdownNow()
